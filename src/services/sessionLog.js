@@ -30,7 +30,7 @@ const LAYOUT = [
   [10, 'Max pressure ÷10', 'max_pressure', (r) => tenths(r.max_pressure), (b) => `${b / 10} cmH₂O`],
   [11, 'Min pressure ÷10', 'min_pressure', (r) => tenths(r.min_pressure), (b) => `${b / 10} cmH₂O`],
   [12, 'IPAP', 'ipap'], [13, 'EPAP', 'epap'],
-  [14, 'Pressure change count (steps up)', 'pressure_change_count'],
+  [14, 'Pressure change count (PCC)', 'pressure_change_count'],
   [15, 'Session counter', 'session_counter'],
   [16, 'Air flow ÷10', 'air_flow', (r) => tenths(r.air_flow), (b) => `${b / 10} L/min`],
   [17, 'Tidal volume (high)', 'tidal_volume', (r) => (int(r.tidal_volume) >> 8) & 0xff, null, true],
@@ -42,7 +42,7 @@ const LAYOUT = [
   [25, 'Humidifier', 'humidifier'], [26, 'Ramp time', 'ramp_time', null, (b) => `${b} min`],
   [27, 'Auto On/Off', 'auto_on_off', null, (b) => ({ 0: 'Off', 1: 'On', 2: 'Both' }[b] ?? `${b}`)],
   [28, 'Titration factor', 'titration_factor'],
-  [29, 'Rate change factor (steps down)', 'rate_change_factor'],
+  [29, 'Rate change factor (RCF)', 'rate_change_factor'],
   [30, 'CSA count', 'csa_count'], [31, 'OSA count', 'osa_count'], [32, 'HSA count', 'hsa_count'],
   [33, 'Reserved', null], [34, 'Reserved', null],
   [35, 'A-Flex flag', 'a_flex'], [36, 'A-Flex level', 'a_flex_level'],
@@ -100,11 +100,16 @@ export function sessionSteps(r) {
     const from = r.maxPressure > 0 ? `max (byte 10) = ${r.maxPressure}` : `min (byte 11) = ${r.minPressure}`;
     steps.push(['Session pressure', `CPAP holds one pressure: ${from} → ${r.sessionPressure} cmH₂O`]);
   } else {
-    const up = r.pressureChangeCount || 0;
-    const down = r.rateChangeFactor || 0;
-    const plain = r.minPressure + Math.max(0, up - down) * 0.5;
-    const capped = Number.isFinite(r.maxPressure) && plain > r.maxPressure;
-    steps.push(['Session pressure', `${r.minPressure} + max(0, ${up} up − ${down} down) × 0.5 = ${plain}${capped ? `, held at set max ${r.maxPressure}` : ''} → ${r.sessionPressure} cmH₂O`]);
+    // steppedPressure, step by step.
+    const pcc = r.pressureChangeCount || 0;
+    const rcf = r.rateChangeFactor || 0;
+    const first = r.minPressure + pcc / 2;
+    let how = `${r.minPressure} + ${pcc} ÷ 2 = ${first}`;
+    if (Number.isFinite(r.maxPressure) && r.maxPressure > 0 && first > r.maxPressure) {
+      how += `, above set max ${r.maxPressure}`;
+      how += rcf > 0 ? `; ${r.minPressure} + (${pcc} − ${rcf}) ÷ 2 = ${r.minPressure + (pcc - rcf) / 2}` : '; RCF 0, so set max';
+    }
+    steps.push(['Session pressure', `${how} → ${r.sessionPressure} cmH₂O`]);
   }
   steps.push(['Leak', r.leakValid ? `${r.leak} L/min` : `${r.leakRaw} is a status code (≥ 120), not a reading: left out`]);
   const hours = r.durationMinutes / 60;

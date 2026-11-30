@@ -96,16 +96,21 @@ export function therapyDay(start) {
 }
 
 /**
- * The pressure a CPAP / AUTO session ran at, from its step counters (Android
- * app, TherapySession.therapyMaxPressure): each step up adds 1 to the pressure
- * change count and 0.5 cmH2O, each step down adds 1 to the rate change factor
- * and takes 0.5 off. Kept between the session's min and set max pressure.
+ * The pressure an AUTO session ran at, from its step counters (Android app,
+ * TherapySession.therapyMaxPressure, "Values and Formulas" 29 Nov 2026):
+ * min + PCC ÷ 2. Only when that is above the set max is the rate change
+ * factor taken off: min + (PCC − RCF) ÷ 2, never below min; still above the
+ * set max (or RCF 0) → the set max.
  */
 export function steppedPressure({ minPressure, maxPressure, pressureChangeCount, rateChangeFactor }) {
   if (!Number.isFinite(minPressure)) return Number.isFinite(maxPressure) ? maxPressure : NaN;
-  const net = Math.max(0, (pressureChangeCount || 0) - (rateChangeFactor || 0));
-  const p = minPressure + net * 0.5;
-  return Number.isFinite(maxPressure) && maxPressure > 0 ? Math.min(maxPressure, p) : p;
+  const pcc = pressureChangeCount || 0;
+  const rcf = rateChangeFactor || 0;
+  const first = minPressure + pcc / 2;
+  if (!(Number.isFinite(maxPressure) && maxPressure > 0) || first <= maxPressure) return first;
+  if (rcf <= 0) return maxPressure;
+  const second = minPressure + (pcc - rcf) / 2;
+  return second <= maxPressure ? Math.max(second, minPressure) : maxPressure;
 }
 
 /**
