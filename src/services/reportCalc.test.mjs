@@ -89,8 +89,8 @@ test('the parser adds each day as the report counts it', () => {
     end_day: 4, end_month: 7, end_year: 26, end_hour: 6, end_minute: 30, mode: 2, max_pressure: 12, min_pressure: 6,
     ipap: 0, epap: 0, csa_count: 1, osa_count: 2, hsa_count: 3, leak: 20, tidal_volume: 500, resp_rate: 14, ...o,
   });
-  // Session pressure from the step counters: 6 + (8 − 2) × 0.5 = 9, and
-  // 6 + 30 × 0.5 = 21, held at that session's set max of 14.
+  // Session pressure from the step counters: 6 + 8 ÷ 2 = 10 (within set max,
+  // RCF not used), and 6 + 30 ÷ 2 = 21 above set max 14 with RCF 0 → 14.
   const { days } = parseReportRows([
     row({ pressure_change_count: 8, rate_change_factor: 2 }),
     row({ start_hour: 23, start_minute: 50, end_hour: 23, end_minute: 55, leak: 130, max_pressure: 14, pressure_change_count: 30 }),
@@ -103,7 +103,7 @@ test('the parser adds each day as the report counts it', () => {
   assert.deepEqual(r.leaks, [20]);
   assert.equal(r.csa + r.osa + r.hsa, 12);
   assert.equal(r.minuteVent, 7);
-  assert.deepEqual(r.pressures, [9, 14]);
+  assert.deepEqual(r.pressures, [10, 14]);
   // A session that starts and ends in the same minute is 0 min, not a whole day.
   const same = parseReportRows([row({ start_hour: 13, start_minute: 59, end_day: 3, end_hour: 13, end_minute: 59 })]).records[0];
   assert.equal(same.durationMinutes, 0);

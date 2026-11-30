@@ -37,7 +37,9 @@ test('the steps explain the overnight fix, the therapy day and the pressure', ()
   const steps = Object.fromEntries(sessionSteps(r));
   assert.match(steps.Length, /^631 min \(the device wrote the start date on both ends/);
   assert.match(steps['Therapy day'], /^25 Jan 2024 — starts at or after 12:00/);
-  // 4.2 + max(0, 6 − 33) × 0.5 = 4.2
-  assert.match(steps['Session pressure'], /4\.2 \+ max\(0, 6 up − 33 down\) × 0\.5 = 4\.2 → 4\.2 cmH₂O/);
+  // 4.2 + 6 ÷ 2 = 7.2, within set max 15.3, so RCF 33 is not used.
+  assert.match(steps['Session pressure'], /^4\.2 \+ 6 ÷ 2 = 7\.2 → 7\.2 cmH₂O$/);
+  const over = Object.fromEntries(sessionSteps(parseReportRows([{ ...ROW, ipap: 0, epap: 0, pressure_change_count: 34, rate_change_factor: 16, min_pressure: '5', max_pressure: '18' }]).records[0]));
+  assert.match(over['Session pressure'], /^5 \+ 34 ÷ 2 = 22, above set max 18; 5 \+ \(34 − 16\) ÷ 2 = 14 → 14 cmH₂O$/);
   assert.equal(steps.Mask, 'code 1 → Full Face');
 });
