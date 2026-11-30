@@ -134,11 +134,15 @@ test('a therapy day runs noon to noon', () => {
 });
 
 test('session pressure from the step counters, kept between min and set max', () => {
+  // [min, set max, PCC, RCF, want] — the Android doc's cases (29 Nov 2026).
   const cases = [
-    [4, 20, 20, 10, 9],   // normal
-    [4, 20, 5, 12, 4],    // more downs than ups → min
-    [4, 20, 60, 10, 20],  // very many ups → set max
-    [6, 12, 30, 0, 12],   // set max below 20
+    [5, 18, 12, 3, 11],   // within set max: RCF not used (real, 26 Nov 00:16)
+    [5, 16, 30, 0, 16],   // above set max, RCF 0 → set max
+    [5, 18, 34, 16, 14],  // above set max → min + (PCC − RCF) ÷ 2 (real, 24 Nov 22:34)
+    [5, 18, 44, 21, 16.5], // (real, 25 Nov 03:22)
+    [5, 18, 50, 2, 18],   // still above after RCF → set max
+    [5, 6, 4, 10, 5],     // RCF bigger than PCC → never below min
+    [4, 20, 9, 3, 8.5],   // half steps
   ];
   for (const [minPressure, maxPressure, pressureChangeCount, rateChangeFactor, want] of cases) {
     assert.equal(steppedPressure({ minPressure, maxPressure, pressureChangeCount, rateChangeFactor }), want);
