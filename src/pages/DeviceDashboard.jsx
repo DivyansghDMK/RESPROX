@@ -10,6 +10,7 @@ import PacketLog from '../components/PacketLog';
 import SessionLog from '../components/SessionLog';
 import { rebuildPacket } from '../services/packetLog';
 import { therapyLabel } from '../services/deviceStatus';
+import { formatRamp, stepRamp } from '../services/ramp';
 import { DeviceDashboardSkeleton } from '../components/Skeleton';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -874,23 +875,6 @@ function DeviceDashboardView() {
 
           {(() => {
             const maxLimit = 20;
-            const RAMP_STEPS = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45];
-            const stepRampDown = (val) => {
-              const idx = RAMP_STEPS.indexOf(val);
-              if (idx <= 0) return RAMP_STEPS[0];
-              return RAMP_STEPS[idx - 1];
-            };
-            const stepRampUp = (val) => {
-              const idx = RAMP_STEPS.indexOf(val);
-              if (idx === -1 || idx >= RAMP_STEPS.length - 1) return RAMP_STEPS[RAMP_STEPS.length - 1];
-              return RAMP_STEPS[idx + 1];
-            };
-            const formatRampDisplay = (val) => {
-              if (val === 0) return 'Off';
-              if (val === 30) return '30 min (Auto)';
-              return `${val} min`;
-            };
-
             const s0 = device.settings;
             const reported = mode === 'CPAP'
               ? s0.pressure != null && s0.ramp != null
@@ -928,12 +912,12 @@ function DeviceDashboardView() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 14, borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
                   <span style={fieldLabel}>Ramp Time</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRampDown(v))} style={stepBtn}><MinusIcon/></button>
-                    <span style={{ fontWeight: 800, fontSize: 16, color: 'var(--fg-163257)', minWidth: 110, textAlign: 'center' }}>{formatRampDisplay(ramp)}</span>
-                    <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRampUp(v))} style={stepBtn}><PlusIcon/></button>
+                    <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRamp(v, -1))} style={stepBtn}><MinusIcon/></button>
+                    <span style={{ fontWeight: 800, fontSize: 16, color: 'var(--fg-163257)', minWidth: 110, textAlign: 'center' }}>{formatRamp(ramp)}</span>
+                    <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRamp(v, 1))} style={stepBtn}><PlusIcon/></button>
                   </div>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>Range: Off (0) to 45 min · Auto (30 min)</span>
-                  {device.settings.ramp !== ramp && <span style={changedTag}>was {device.settings.ramp}</span>}
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>Off, Auto, or 5 to 45 min</span>
+                  {device.settings.ramp !== ramp && <span style={changedTag}>was {formatRamp(device.settings.ramp)}</span>}
                 </div>
               </div>
             ) : (
@@ -973,10 +957,10 @@ function DeviceDashboardView() {
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 8 }}>Ramp Time</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRampDown(v))} style={stepBtn}><MinusIcon/></button>
-                      <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--fg-163257)', minWidth: 100, textAlign: 'center' }}>{formatRampDisplay(ramp)}</span>
-                      <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRampUp(v))} style={stepBtn}><PlusIcon/></button>
-                      {device.settings.ramp !== ramp && <span style={changedTag}>was {device.settings.ramp}</span>}
+                      <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRamp(v, -1))} style={stepBtn}><MinusIcon/></button>
+                      <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--fg-163257)', minWidth: 100, textAlign: 'center' }}>{formatRamp(ramp)}</span>
+                      <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRamp(v, 1))} style={stepBtn}><PlusIcon/></button>
+                      {device.settings.ramp !== ramp && <span style={changedTag}>was {formatRamp(device.settings.ramp)}</span>}
                     </div>
                   </div>
                 </div>
@@ -1110,7 +1094,7 @@ function DeviceDashboardView() {
                         </td>
                         <td>
                           {isSettings ? (
-                            `Ramp: ${s.ramp == null ? '—' : s.ramp === 0 ? 'Off' : s.ramp === 30 ? '30m Auto' : `${s.ramp}m`}`
+                            `Ramp: ${formatRamp(s.ramp)}`
                           ) : (
                             dash(s.pressure_95, ' cmH₂O')
                           )}
