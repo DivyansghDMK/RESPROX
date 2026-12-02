@@ -15,6 +15,7 @@
 // is counted as the website's.
 
 import { THERAPY_MODES } from './currentSettings.js';
+import { formatRamp } from './ramp.js';
 
 const FIELD_LABELS = {
   pressure: ['Pressure', ' cmH₂O'],
@@ -53,7 +54,8 @@ export function describeField(key, value) {
   if (value === null || value === undefined || value === '') text = '—';
   else if (typeof value === 'boolean') text = value ? 'On' : 'Off';
   else if (key === 'maskType') text = MASKS[value] || String(value);
-  else if ((key === 'ramp' || key === 'rampTime') && Number(value) === 0) text = 'Off';
+  else if (key === 'ramp') text = formatRamp(value);
+  else if (key === 'rampTime' && Number(value) === 0) text = 'Off';
   else if (key === 'humidifierLevel' && Number(value) === 0) text = 'Off';
   else text = `${value}${unit}`;
   return { label, text };
