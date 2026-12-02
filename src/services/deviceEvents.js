@@ -5,6 +5,8 @@
 // connection dropped or came back. The website shows these so nobody is
 // surprised by a value that changed without anyone touching the page.
 
+import { formatRamp } from './ramp.js';
+
 const SETTING_LABELS = {
   therapy_mode: 'Therapy mode',
   pressure: 'Pressure',
@@ -64,7 +66,10 @@ export function diffDeviceEvents(prev, next) {
   const after = next.settings || {};
   const changes = Object.keys(SETTING_LABELS)
     .filter((key) => known(before[key]) && known(after[key]) && before[key] !== after[key])
-    .map((key) => `${SETTING_LABELS[key]} ${before[key]} → ${after[key]}`);
+    .map((key) => {
+      const show = key === 'ramp' ? formatRamp : String;
+      return `${SETTING_LABELS[key]} ${show(before[key])} → ${show(after[key])}`;
+    });
   if (changes.length) {
     events.push({
       kind: 'settings',

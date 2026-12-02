@@ -51,3 +51,8 @@ test('the phone app taking the device off Wi-Fi is its own event', () => {
   const [phoneToOffline] = diffDeviceEvents(withPhone, withChanges({ device_online: false }));
   assert.equal(phoneToOffline.title, 'CVT3000001 went offline');
 });
+
+test('a ramp change on the device reads Off and Auto, not 0 and 1', () => {
+  const events = diffDeviceEvents(withChanges({ settings: { ramp: 0 } }), withChanges({ settings: { ramp: 1 } }));
+  assert.match(events.find((e) => e.kind === 'settings').detail ?? JSON.stringify(events), /Ramp Off → Auto/);
+});
