@@ -33,6 +33,7 @@ import { devicesAPI } from '../services/respireeApi';
 import { describeCommandStatus, describeError } from '../services/apiError';
 import { useNotify } from '../context/NotifyContext';
 import { useAccess } from '../context/AccessContext';
+import { RAMP_AUTO, RAMP_OFF, formatRamp, stepRamp } from '../services/ramp';
 import fullFaceImg from '../assets/masks/full-face.svg';
 import nasalImg from '../assets/masks/nasal.svg';
 import pillowImg from '../assets/masks/pillow.svg';
@@ -253,7 +254,7 @@ export default function Settings() {
     if (draft.tubeType !== committed.tubeType) rows.push(['Tube Type', tubeName(draft.tubeType)]);
     if (draft.humidifier !== committed.humidifier) rows.push(['Humidifier', draft.humidifier === 0 ? 'Off' : `Level ${draft.humidifier}`]);
     if (draft.comfortRamp !== committed.comfortRamp) rows.push(['Comfort Ramp', `${draft.comfortRamp} min`]);
-    if (draft.ramp !== committed.ramp) rows.push(['Ramp', draft.ramp === 0 ? 'Off' : `${draft.ramp} min`]);
+    if (draft.ramp !== committed.ramp) rows.push(['Ramp', formatRamp(draft.ramp)]);
     if (draft.aflex !== committed.aflex) rows.push(['A-Flex', draft.aflex === 0 ? 'Off' : `Level ${draft.aflex}`]);
     for (const row of OPTION_ROWS) {
       if (draft[row.key] !== committed[row.key]) rows.push([row.label, draft[row.key] ? 'On' : 'Off']);
@@ -517,16 +518,16 @@ export default function Settings() {
       >
         <div className="stepper">
           <button
-            type="button" aria-label="Decrease ramp" disabled={therapyLocked || draft.ramp == null || draft.ramp <= 0}
-            onClick={() => set('ramp', Math.max(0, draft.ramp - RAMP_STEP))}
+            type="button" aria-label="Decrease ramp" disabled={therapyLocked || draft.ramp == null || draft.ramp <= RAMP_OFF}
+            onClick={() => set('ramp', stepRamp(draft.ramp, -1))}
           >−</button>
           <div className="value">
-            <strong>{draft.ramp == null ? '—' : draft.ramp === 0 ? 'Off' : draft.ramp}</strong>
-            <span>{draft.ramp == null ? 'not reported' : draft.ramp === 0 ? 'no ramp' : 'minutes'}</span>
+            <strong>{draft.ramp == null ? '—' : draft.ramp > RAMP_AUTO ? draft.ramp : formatRamp(draft.ramp)}</strong>
+            <span>{draft.ramp == null ? 'not reported' : draft.ramp === RAMP_OFF ? 'no ramp' : draft.ramp === RAMP_AUTO ? 'device decides' : 'minutes'}</span>
           </div>
           <button
             type="button" aria-label="Increase ramp" disabled={therapyLocked || draft.ramp >= RAMP_MAX}
-            onClick={() => set('ramp', Math.min(RAMP_MAX, (draft.ramp ?? 0) + RAMP_STEP))}
+            onClick={() => set('ramp', stepRamp(draft.ramp, 1))}
           >+</button>
         </div>
 
