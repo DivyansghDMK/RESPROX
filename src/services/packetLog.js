@@ -13,6 +13,8 @@
 const MODE_IDS = { CPAP: 1, AUTO: 2, S: 3, ST: 4, T: 5, VAPS: 6, COMFORT: 7, OPTIONS: 8, CONFIG: 9 };
 const MODE_NAMES = { 1: 'CPAP', 2: 'Auto', 3: 'S', 4: 'ST', 5: 'T', 6: 'VAPS' };
 const MASKS = { 1: 'Full Face', 2: 'Nasal', 3: 'Pillow' };
+// FULL_SYNC byte 63 (stored as CONFIG.datePad): where the last settings change was made.
+export const CHANGE_SOURCES = { 1: 'Device', 2: 'App', 3: 'Website' };
 
 /** [field in decoded_payload, label, size, encoding, unit]. Same order as the device sends. */
 const GROUPS = {
@@ -36,7 +38,7 @@ const GROUPS = {
   OPTIONS: [['iModeEnabled', 'I-Mode', 1, 'bool', ''], ['leakAlertEnabled', 'Leak alert', 1, 'bool', ''],
     ['sleepModeEnabled', 'Sleep mode', 1, 'bool', '']],
   CONFIG: [['dateYY', 'Date: year (20xx)', 1, 'raw', ''], ['dateMM', 'Date: month', 1, 'raw', ''], ['dateDD', 'Date: day', 1, 'raw', ''],
-    ['datePad', 'Date: pad', 1, 'raw', ''], ['timeHH', 'Time: hour', 1, 'raw', ''], ['timeMM', 'Time: minute', 1, 'raw', ''],
+    ['datePad', 'Changed from', 1, 'raw', ''], ['timeHH', 'Time: hour', 1, 'raw', ''], ['timeMM', 'Time: minute', 1, 'raw', ''],
     ['timeSS', 'Time: second', 1, 'raw', ''], ['reset', 'Reset', 1, 'bool', '']],
 };
 const BIPAP_ONLY = new Set(['S', 'ST', 'T', 'VAPS']);
@@ -57,6 +59,7 @@ function encode(value, encoding) {
 function describe(name, raw, encoding, unit, value) {
   if (value == null) return 'not set (00)';
   if (name === 'maskType') return MASKS[raw] || `${raw}`;
+  if (name === 'datePad') return CHANGE_SOURCES[raw] || `not given (${raw})`;
   if (encoding === 'bool') return raw ? 'On' : 'Off';
   const shown = encoding === 'div10' ? raw / 10 : encoding === 'mul50' ? raw * 50 : raw;
   return unit ? `${shown} ${unit}` : `${shown}`;
