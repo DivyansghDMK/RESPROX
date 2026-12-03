@@ -6,7 +6,10 @@
 //               started and stopped on the device
 //   settings    a settings group the device sent after it changed (UPDATE)
 //   full-sync   the device sent all its settings at once (FULL_SYNC), e.g.
-//               when it connects
+//               when it connects. When its settings differ from before,
+//               byte 63 (CONFIG.datePad) says where the change was made:
+//               1 on the device, 2 in the phone app, 3 from the website,
+//               and it is listed as a settings change from there
 //   command     settings the website sent (GET /devices/{id}/commands, once
 //               the server has it), with whether the device confirmed them
 //
@@ -42,6 +45,10 @@ const GROUP_LABELS = {
 
 const MASKS = { 1: 'Full Face', 2: 'Nasal', 3: 'Pillow' };
 const MATCH_WINDOW_MS = 3 * 60 * 1000;
+
+// FULL_SYNC byte 63: where the last settings change was made.
+const CHANGE_SOURCE = { 1: 'device', 2: 'app', 3: 'website' };
+const CHANGED_WHERE = { device: 'on the device', app: 'in the phone app', website: 'from the website' };
 
 function words(key) {
   return key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
@@ -152,13 +159,30 @@ export function buildActivity({ telemetry = [], records = [], commands = null } 
 
     if (r.packet_type === 'FULL_SYNC') {
       const changes = [];
+      let settingsChanged = false;
       if (state) {
-        if (activeMode && group && activeMode !== group) changes.push({ key: 'mode', label: 'Mode', from: activeMode, to: group });
-        for (const g of Object.keys(r.decoded_payload)) changes.push(...diff(state[g], r.decoded_payload[g]).map((c) => ({ ...c, label: `${c.label}${g === group || g === 'COMFORT' || g === 'OPTIONS' ? '' : ` (${g})`}` })));
+        if (activeMode && group && activeMode !== group) { changes.push({ key: 'mode', label: 'Mode', from: activeMode, to: group }); settingsChanged = true; }
+        for (const g of Object.keys(r.decoded_payload)) {
+          const d = diff(state[g], r.decoded_payload[g]).map((c) => ({ ...c, label: `${c.label}${g === group || g === 'COMFORT' || g === 'OPTIONS' ? '' : ` (${g})`}` }));
+          if (d.length && g !== 'CONFIG') settingsChanged = true; // the clock moves on every sync
+          changes.push(...d);
+        }
       }
-      events.push({ id: `fs-${id}`, at, kind: 'full-sync', source: 'device', title: 'Device sent all its settings', group, changes, row: r });
+      const by = settingsChanged ? CHANGE_SOURCE[r.decoded_payload?.CONFIG?.datePad] : null;
       state = { ...r.decoded_payload };
       activeMode = group || activeMode;
+      if (!by) {
+        events.push({ id: `fs-${id}`, at, kind: 'full-sync', source: 'device', title: 'Device sent all its settings', group, changes, row: r });
+        continue;
+      }
+      // A website change the device reports back: already listed as the website's command.
+      const cmd = by === 'website' && cmdEvents.find((c) => c.status.key !== 'failed' && at >= c.at && at - c.at <= MATCH_WINDOW_MS);
+      if (cmd) { cmd.matched = true; continue; }
+      events.push({
+        id: `fs-${id}`, at, kind: 'settings', source: by,
+        title: `Settings changed ${CHANGED_WHERE[by]} (device sent all its settings)`,
+        group, changes: changes.filter((c) => !/\(CONFIG\)$/.test(c.label)), row: r,
+      });
       continue;
     }
 
@@ -204,7 +228,8 @@ export function buildActivity({ telemetry = [], records = [], commands = null } 
     events,
     counts: {
       therapy: count((e) => e.kind === 'therapy'),
-      deviceChanges: count((e) => e.kind === 'settings'),
+      deviceChanges: count((e) => e.kind === 'settings' && e.source === 'device'),
+      appChanges: count((e) => e.kind === 'settings' && e.source === 'app'),
       websiteChanges: count((e) => e.kind === 'command'),
       websiteConfirmed: count((e) => e.kind === 'command' && e.status.key === 'confirmed'),
       fullSyncs: count((e) => e.kind === 'full-sync'),
