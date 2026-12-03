@@ -77,3 +77,43 @@ test('all devices: weekly counts, latest event, one feed tagged by device', () =
   assert.ok(fleet.feed.every((e) => e.serial === 'CVT1'));
   assert.equal(fleet.feed.length, 4);
 });
+
+// FULL_SYNC byte 63 (CONFIG.datePad): 1 on the device, 2 in the phone app, 3 from the website.
+const fullFrom = (id, at, pad, cpap) => {
+  const r = full(id, at, cpap);
+  r.decoded_payload.CONFIG = { dateYY: 26, timeHH: Number(at.slice(11, 13)), datePad: pad };
+  return r;
+};
+
+test('byte 63 says where a change seen in a FULL_SYNC was made', () => {
+  const { events, counts } = buildActivity({
+    telemetry: [
+      fullFrom(1, '2026-12-03T08:00:00Z', 1),
+      fullFrom(2, '2026-12-03T09:00:00Z', 2, { pressure: 11, ramp: 0 }),
+      fullFrom(3, '2026-12-03T10:00:00Z', 1, { pressure: 12, ramp: 0 }),
+    ],
+  });
+  const app = events.find((e) => e.id === 'fs-2');
+  assert.equal(app.kind, 'settings');
+  assert.equal(app.source, 'app');
+  assert.equal(app.title, 'Settings changed in the phone app (device sent all its settings)');
+  assert.deepEqual(app.changes.map((c) => [c.label, c.from, c.to]), [['Pressure', '10 cmH₂O', '11 cmH₂O']], 'no clock changes');
+  assert.equal(events.find((e) => e.id === 'fs-3').source, 'device');
+  assert.equal(counts.appChanges, 1);
+  assert.equal(counts.deviceChanges, 1);
+});
+
+test('a FULL_SYNC with only the clock moved is just a sync', () => {
+  const { events } = buildActivity({ telemetry: [fullFrom(1, '2026-12-03T08:00:00Z', 1), fullFrom(2, '2026-12-03T09:00:00Z', 2)] });
+  assert.equal(events.find((e) => e.id === 'fs-2').kind, 'full-sync');
+});
+
+test('byte 63 = website right after a website command is that command, not a second change', () => {
+  const commands = [{ id: 9, mode: 'CPAP', requested_values: { pressure: 12 }, original_values: { pressure: 10 }, status: 'ACKED', sent_at: '2026-12-03T09:00:00Z' }];
+  const { events } = buildActivity({
+    telemetry: [fullFrom(1, '2026-12-03T08:00:00Z', 1), fullFrom(2, '2026-12-03T09:01:00Z', 3, { pressure: 12, ramp: 0 })],
+    commands,
+  });
+  assert.equal(events.filter((e) => e.kind === 'settings').length, 0);
+  assert.equal(events.filter((e) => e.kind === 'command').length, 1);
+});

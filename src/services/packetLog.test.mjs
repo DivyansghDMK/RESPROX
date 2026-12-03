@@ -57,3 +57,13 @@ test('steps and other rows', () => {
   assert.equal(rebuildPacket({ packet_type: 'SESSION' }), null);
   assert.equal(rebuildPacket({ ...CPAP_ROW, decoded_payload: JSON.stringify(CPAP_ROW.decoded_payload) }).hex, rebuildPacket(CPAP_ROW).hex);
 });
+
+test('byte 63 says where the last change was made: 1 device, 2 app, 3 website', () => {
+  const at = (pad) => rebuildPacket({ ...CPAP_ROW, decoded_payload: { ...CPAP_ROW.decoded_payload, CONFIG: { ...CPAP_ROW.decoded_payload.CONFIG, datePad: pad } } })
+    .fields.find((f) => f.byte === '63');
+  assert.equal(at(1).name, 'Changed from');
+  assert.equal(at(1).decoded, 'Device');
+  assert.equal(at(2).decoded, 'App');
+  assert.equal(at(3).decoded, 'Website');
+  assert.equal(at(0).decoded, 'not given (0)');
+});

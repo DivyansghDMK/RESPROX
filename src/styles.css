@@ -7435,6 +7435,7 @@ tr.live-updated > td { animation: live-flash-bg 1.6s ease-out; }
 .activity-source { font-size: 10.5px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; }
 .activity-source.device { background: var(--abg-e7efff); color: var(--fg-0047cc); }
 .activity-source.website { background: var(--abg-f1eaff); color: var(--afg-6d28d9); }
+.activity-source.app { background: #ccfbf1; color: #0f766e; }
 .activity-status { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
 .activity-status.confirmed { background: var(--abg-e6f7ee); color: var(--fg-1d7a4a); }
 .activity-status.pending { background: var(--abg-fff4db); color: var(--fg-8a6100); }
@@ -7791,3 +7792,4 @@ a.icon-text-button { text-decoration: none; }
   .therapy-cal-sum, .therapy-cal-hint { margin-left: 0; }
   .therapy-cal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+:root[data-theme='dark'] .activity-source.app { background: #134e4a; color: #5eead4; }
