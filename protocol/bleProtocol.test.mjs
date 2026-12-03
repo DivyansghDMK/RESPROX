@@ -2,13 +2,14 @@ import * as P from './bleProtocol.js';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra='') => { cond ? (pass++, console.log('  PASS', name)) : (fail++, console.log('  FAIL', name, extra)); };
 
-console.log('\n== 1. Spec worked example: CPAP #1 UPDATE (App→Machine) ==');
-const cpapCmd = P.buildUpdate({ modeId: P.MODE_ID.CPAP, values: { pressure: 12.5, ramp: 20 }, deviceType: P.DEVICE_TYPE.CPAP });
-ok('bytes match spec', P.toHex(cpapCmd) === 'E8 00 02 01 01 7D 14 83 8E', P.toHex(cpapCmd));
-ok('length 9', cpapCmd.length === 9);
+// The spec's example had no A-Flex; firmware added it to CPAP (Dec 2026) as the third byte.
+console.log('\n== 1. CPAP #1 UPDATE (App→Machine): pressure, ramp, A-Flex ==');
+const cpapCmd = P.buildUpdate({ modeId: P.MODE_ID.CPAP, values: { pressure: 12.5, ramp: 20, aflex: 2 }, deviceType: P.DEVICE_TYPE.CPAP });
+ok('bytes', P.toHex(cpapCmd) === 'E8 00 02 01 01 7D 14 02 81 8E', P.toHex(cpapCmd));
+ok('length 10', cpapCmd.length === 10);
 
-console.log('\n== 2. Spec worked example: CPAP #1 ACK (Machine→App) ==');
-ok('ack matches spec', P.toHex(P.buildAck(cpapCmd)) === 'E8 01 02 01 01 7D 14 82 8E', P.toHex(P.buildAck(cpapCmd)));
+console.log('\n== 2. CPAP #1 ACK (Machine→App) ==');
+ok('ack', P.toHex(P.buildAck(cpapCmd)) === 'E8 01 02 01 01 7D 14 02 80 8E', P.toHex(P.buildAck(cpapCmd)));
 
 console.log('\n== 3. Spec worked example: BiPAP #4_ST UPDATE ==');
 const st = P.buildUpdate({ modeId: P.MODE_ID.ST, deviceType: P.DEVICE_TYPE.BIPAP,
@@ -77,7 +78,7 @@ ok('corrupt packet rejected', res.ok === false);
 ok('returns a NACK to send', res.nack && P.toHex(res.nack).startsWith('E8 03'), res.nack && P.toHex(res.nack));
 ok('NACK reason = checksum', P.parseNack(res.nack).reason === P.NACK_REASON.CHECKSUM);
 let threw = null;
-try { P.buildUpdate({ modeId: P.MODE_ID.CPAP, values: { pressure: 25.0, ramp: 10 } }); } catch (e) { threw = e; }
+try { P.buildUpdate({ modeId: P.MODE_ID.CPAP, values: { pressure: 25.0, ramp: 10, aflex: 0 } }); } catch (e) { threw = e; }
 ok('out-of-range pressure refused', threw !== null, threw?.message);
 ok('  with OUT_OF_RANGE reason', threw?.reason === P.NACK_REASON.OUT_OF_RANGE);
 let threw2 = null;
@@ -88,9 +89,9 @@ try { P.buildUpdate({ modeId: P.MODE_ID.AUTO, values: { minPressure: 5, maxPress
 ok('missing field refused', threw3 !== null, threw3?.message);
 
 console.log('\n== 10. Packet sizes match the spec quick-reference table ==');
-const sizes = { [P.MODE_ID.CPAP]:9, [P.MODE_ID.AUTO]:11, [P.MODE_ID.S]:17, [P.MODE_ID.ST]:18, [P.MODE_ID.T]:16, [P.MODE_ID.VAPS]:21, 7:11, 8:10, 9:15 };
+const sizes = { [P.MODE_ID.CPAP]:10, [P.MODE_ID.AUTO]:11, [P.MODE_ID.S]:17, [P.MODE_ID.ST]:18, [P.MODE_ID.T]:16, [P.MODE_ID.VAPS]:21, 7:11, 8:10, 9:15 };
 const vals = {
-  [P.MODE_ID.CPAP]:{pressure:10,ramp:15}, [P.MODE_ID.AUTO]:{minPressure:5,maxPressure:20,ramp:15,aflex:2},
+  [P.MODE_ID.CPAP]:{pressure:10,ramp:15,aflex:2}, [P.MODE_ID.AUTO]:{minPressure:5,maxPressure:20,ramp:15,aflex:2},
   [P.MODE_ID.S]:{ipap:16,epap:10,startEpap:12,tMin:0.5,tMax:1.5,sens:3,riseTime:300},
   [P.MODE_ID.ST]:{ipap:16,epap:10,startEpap:12,backupRate:10,tMin:0.5,tMax:1.5,sens:3,riseTime:300},
   [P.MODE_ID.T]:{ipap:16,epap:10,startEpap:12,respiRate:12,tMin:0.5,riseTime:300},
@@ -105,3 +106,4 @@ for (const [id, want] of Object.entries(sizes)) {
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+

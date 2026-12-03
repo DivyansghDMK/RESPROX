@@ -877,7 +877,7 @@ function DeviceDashboardView() {
             const maxLimit = 20;
             const s0 = device.settings;
             const reported = mode === 'CPAP'
-              ? s0.pressure != null && s0.ramp != null
+              ? s0.pressure != null && s0.ramp != null && s0.aflex != null
               : mode === 'AUTO CPAP' && s0.min_pressure != null && s0.max_pressure != null && s0.aflex != null && s0.ramp != null;
             if (!reported) {
               return (
@@ -918,6 +918,15 @@ function DeviceDashboardView() {
                   </div>
                   <span style={{ fontSize: 12, color: 'var(--muted)' }}>Off, Auto, or 5 to 45 min</span>
                   {device.settings.ramp !== ramp && <span style={changedTag}>was {formatRamp(device.settings.ramp)}</span>}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 14, marginTop: 14, borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+                  <span style={fieldLabel}>Aflex (EPR)</span>
+                  <div style={{ display: 'flex', gap: 8, flex: '1 1 220px', maxWidth: 320 }}>
+                    {['Off', '1', '2', '3'].map((lbl, idx) => (
+                      <button key={lbl} onClick={() => setAflex(idx)} style={{ flex: 1, padding: '10px 4px', borderRadius: 8, fontSize: 13, fontWeight: 700, border: '1.5px solid', cursor: 'pointer', transition: 'all 0.2s', borderColor: aflex === idx ? 'transparent' : 'var(--line)', background: aflex === idx ? 'var(--brand-gradient)' : 'var(--panel)', color: aflex === idx ? '#fff' : 'var(--muted)' }}>{lbl}</button>
+                    ))}
+                  </div>
+                  {device.settings.aflex !== aflex && <span style={changedTag}>was {device.settings.aflex === 0 ? 'Off' : device.settings.aflex}</span>}
                 </div>
               </div>
             ) : (

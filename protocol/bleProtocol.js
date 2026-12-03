@@ -147,7 +147,7 @@ export const FULL_SYNC_FIELDS = [
 
 /** UPDATE payloads by Mode ID. Field order is the wire order. */
 export const UPDATE_FIELDS = {
-  [MODE.CPAP]: [F('pressure', 'cpap', u8x10, 40, 200), F('ramp', 'shared', u8, 0, 45)],
+  [MODE.CPAP]: [F('pressure', 'cpap', u8x10, 40, 200), F('ramp', 'shared', u8, 0, 45), F('aflex', 'auto', u8, 0, 3)],
   [MODE.AUTO]: [
     F('minPressure', 'auto', u8x10, 40, 200), F('maxPressure', 'auto', u8x10, 40, 200),
     F('ramp', 'shared', u8, 0, 45), F('aflex', 'auto', u8, 0, 3),

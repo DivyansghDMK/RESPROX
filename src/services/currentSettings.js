@@ -59,10 +59,11 @@ export function currentSettingsRow(rows = []) {
     } else if (group) {
       modes = { ...modes, [group]: { ...(modes[group] || {}), ...row.decoded_payload } };
       if (THERAPY_MODES.has(group)) activeMode = group;
-      // CPAP and AUTO share one ramp on the device (FULL_SYNC byte 7).
-      const ramp = row.decoded_payload.ramp;
-      if (ramp !== undefined && (group === 'CPAP' || group === 'AUTO')) {
-        for (const g of ['CPAP', 'AUTO']) if (g !== group && modes[g]) modes = { ...modes, [g]: { ...modes[g], ramp } };
+      // CPAP and AUTO share one ramp (FULL_SYNC byte 7) and one A-Flex (byte 8).
+      for (const key of ['ramp', 'aflex']) {
+        const value = row.decoded_payload[key];
+        if (value === undefined || (group !== 'CPAP' && group !== 'AUTO')) continue;
+        for (const g of ['CPAP', 'AUTO']) if (g !== group && modes[g]) modes = { ...modes, [g]: { ...modes[g], [key]: value } };
       }
     }
     base = row;
