@@ -28,6 +28,7 @@ const PAGE = 60;
 const SOURCES = [
   { key: 'all', label: 'All' },
   { key: 'device', label: 'On the device' },
+  { key: 'app', label: 'Phone app' },
   { key: 'website', label: 'From the website' },
 ];
 
@@ -59,7 +60,8 @@ function ago(ms) {
 // ── shared pieces ─────────────────────────────────────────────────────────────
 
 function SourceBadge({ source }) {
-  return <span className={`activity-source ${source}`}>{source === 'website' ? 'Website' : 'Device'}</span>;
+  const label = { website: 'Website', app: 'Phone app' }[source] || 'Device';
+  return <span className={`activity-source ${source}`}>{label}</span>;
 }
 
 function EventRow({ e, showDevice }) {
