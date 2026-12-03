@@ -115,7 +115,8 @@ function normalizeTelemetry(raw = {}) {
     pressure: cpapObj?.pressure ?? parsed.pressure ?? toNumber(firstDefined(raw.pressure, raw.current_pressure, raw.set_pressure)),
     min_pressure: autoObj?.minPressure ?? parsed.min_pressure ?? toNumber(firstDefined(raw.min_pressure, raw.minPressure)),
     max_pressure: autoObj?.maxPressure ?? parsed.max_pressure ?? toNumber(firstDefined(raw.max_pressure, raw.maxPressure)),
-    aflex: autoObj?.aflex ?? parsed.aflex ?? toNumber(firstDefined(raw.aflex, raw.epr, raw.epr_level)),
+    // A-Flex is one value on the device (byte 8), like ramp.
+    aflex: (/auto/i.test(String(therapyMode)) ? autoObj?.aflex ?? cpapObj?.aflex : cpapObj?.aflex ?? autoObj?.aflex) ?? parsed.aflex ?? toNumber(firstDefined(raw.aflex, raw.epr, raw.epr_level)),
     // Ramp is one value on the device; read it from the active mode's group.
     ramp: (/auto/i.test(String(therapyMode)) ? autoObj?.ramp ?? cpapObj?.ramp : cpapObj?.ramp ?? autoObj?.ramp) ?? parsed.ramp ?? toNumber(firstDefined(raw.ramp, raw.ramp_time, raw.rampTime)),
     timestamp: ts0,
@@ -181,7 +182,7 @@ function normalizeSessions(history = []) {
         pressure: cpapObj?.pressure ?? null,
         min_pressure: autoObj?.minPressure ?? null,
         max_pressure: autoObj?.maxPressure ?? null,
-        aflex: autoObj?.aflex ?? null,
+        aflex: (/auto/i.test(String(mode)) ? autoObj?.aflex ?? cpapObj?.aflex : cpapObj?.aflex ?? autoObj?.aflex) ?? null,
         ramp: (/auto/i.test(String(mode)) ? autoObj?.ramp : cpapObj?.ramp) ?? null,
         usage_hours: null,
         ahi: null,
@@ -650,7 +651,7 @@ async function updateDeviceSettings(serial, settings) {
   const proposedMode = /auto/i.test(String(settings.therapy_mode)) ? 'AUTO'
     : settings.therapy_mode === 'CPAP' ? 'CPAP' : null;
   const fields = proposedMode === 'CPAP'
-    ? { pressure: settings.pressure, ramp: settings.ramp }
+    ? { pressure: settings.pressure, ramp: settings.ramp, aflex: settings.aflex }
     : { minPressure: settings.min_pressure, maxPressure: settings.max_pressure, aflex: settings.aflex, ramp: settings.ramp };
 
   // Never invent a value for a real device: every field must come from the

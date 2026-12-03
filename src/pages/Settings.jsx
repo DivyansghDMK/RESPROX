@@ -188,7 +188,6 @@ export default function Settings() {
   } = ctx;
 
   const deviceOnline = Boolean(deviceData?.device_online);
-  const isAutoMode = /auto/i.test(String(deviceData?.settings?.therapy_mode || ''));
   // The device reports no therapy-running flag over this transport yet; when it
   // does, swap this for that signal and the whole locked state comes alive.
   const isTherapyRunning = Boolean(deviceData?.therapy_running);
@@ -299,9 +298,7 @@ export default function Settings() {
     }
     if (dirtyGroups.rampAflex) {
       // A partial PATCH: pressures are untouched here, so they are not sent.
-      groups[isAuto ? 'AUTO' : 'CPAP'] = known(isAuto
-        ? { aflex: draft.aflex, ramp: draft.ramp }
-        : { ramp: draft.ramp });
+      groups[isAuto ? 'AUTO' : 'CPAP'] = known({ aflex: draft.aflex, ramp: draft.ramp });
     }
 
     // Never send a group this role may not change (the controls are locked too).
@@ -513,7 +510,7 @@ export default function Settings() {
       <SectionCard
         icon={<GaugeIcon />}
         title="Ramp Time &amp; A-Flex"
-        subtitle="Gradually increase pressure to the set level; A-Flex is available in Auto-CPAP mode."
+        subtitle="Gradually increase pressure to the set level; A-Flex eases exhalation in CPAP and Auto CPAP."
         locked={therapyLocked}
       >
         <div className="stepper">
@@ -534,11 +531,8 @@ export default function Settings() {
         <p className="level-note" style={{ marginTop: 18, marginBottom: 8, fontWeight: 700, color: 'var(--s-text)' }}>
           A-Flex
         </p>
-        {!isAutoMode && (
-          <p className="level-note">A-Flex applies to Auto CPAP only, so it can't be changed while the device is in CPAP mode.</p>
-        )}
         <Segmented
-          disabled={therapyLocked || !isAutoMode}
+          disabled={therapyLocked}
           value={draft.aflex}
           onChange={(v) => set('aflex', v)}
           options={[0, 1, 2, 3].map((n) => ({ value: n, label: n === 0 ? 'Off' : String(n) }))}

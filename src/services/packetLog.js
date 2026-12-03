@@ -16,7 +16,7 @@ const MASKS = { 1: 'Full Face', 2: 'Nasal', 3: 'Pillow' };
 
 /** [field in decoded_payload, label, size, encoding, unit]. Same order as the device sends. */
 const GROUPS = {
-  CPAP: [['pressure', 'Pressure', 1, 'div10', 'cmH₂O'], ['ramp', 'Ramp', 1, 'raw', 'min']],
+  CPAP: [['pressure', 'Pressure', 1, 'div10', 'cmH₂O'], ['ramp', 'Ramp', 1, 'raw', 'min'], ['aflex', 'A-Flex', 1, 'raw', '']],
   AUTO: [['minPressure', 'Min pressure', 1, 'div10', 'cmH₂O'], ['maxPressure', 'Max pressure', 1, 'div10', 'cmH₂O'],
     ['ramp', 'Ramp', 1, 'raw', 'min'], ['aflex', 'A-Flex', 1, 'raw', '']],
   S: [['ipap', 'IPAP', 2, 'div10', 'cmH₂O'], ['epap', 'EPAP', 2, 'div10', 'cmH₂O'], ['startEpap', 'Start EPAP', 2, 'div10', 'cmH₂O'],
@@ -121,10 +121,13 @@ function rebuildFullSync(row) {
   head(1, 0x01, 'Packet type', 'FULL_SYNC');
   head(2, bipap ? 2 : 1, 'Device type', bipap ? 'BiPAP machine' : 'CPAP machine');
   head(3, modeId, 'Mode (running now)', MODE_NAMES[modeId] || `unknown (${row.mode ?? '—'})`);
-  // Bytes 4–8: CPAP and AUTO, with one ramp (byte 7) shared by both.
-  writeGroup(bytes, fields, 4, 'CPAP', modes.CPAP, { skip: ['ramp'] });
-  writeGroup(bytes, fields, 5, 'AUTO', { ...modes.AUTO, ramp: modes.AUTO?.ramp ?? modes.CPAP?.ramp }, {});
+  // Bytes 4–8: CPAP and AUTO, with one ramp (byte 7) and one A-Flex (byte 8) shared by both.
+  writeGroup(bytes, fields, 4, 'CPAP', modes.CPAP, { skip: ['ramp', 'aflex'] });
+  writeGroup(bytes, fields, 5, 'AUTO', {
+    ...modes.AUTO, ramp: modes.AUTO?.ramp ?? modes.CPAP?.ramp, aflex: modes.AUTO?.aflex ?? modes.CPAP?.aflex,
+  }, {});
   fields.find((f) => f.byte === '7').name = 'Ramp (CPAP + Auto, shared)';
+  fields.find((f) => f.byte === '8').name = 'A-Flex (CPAP + Auto, shared)';
   let byte = 9;
   for (const group of SEQUENTIAL) {
     const zero = !bipap && BIPAP_ONLY.has(group);
