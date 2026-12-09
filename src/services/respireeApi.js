@@ -543,8 +543,7 @@ const DETAIL_TTL_MS = 5000;
  * phone app throws a coded error and nothing is sent.
  */
 async function ensureDeviceReachable(serial) {
-  const rows = await getDevices({ force: true });
-  const row = rows.find((d) => d.serial === serial);
+  const row = await getDevice(serial, { force: true });
   // Not in the list: let the server answer (it returns 404).
   if (!row || row.status === 'online') return;
   const withApp = row.status === 'phone';
@@ -564,6 +563,82 @@ async function getDevices({ force = false } = {}) {
   });
 }
 
+const deviceRows = (json) => (Array.isArray(json) ? json : (Array.isArray(json?.data) ? json.data : (json?.data?.items || json?.items || [])));
+const sameSerial = (a, b) => String(a).toUpperCase() === String(b).toUpperCase();
+
+/**
+ * One device's row from GET /devices?serial=, so screens that follow one device
+ * don't download the whole registry every few seconds. A server without
+ * ?serial ignores it and answers with other devices; then the full list decides.
+ * null when the device isn't registered.
+ */
+async function getDevice(serial, { force = false } = {}) {
+  const key = `device:${serial}`;
+  if (force) invalidate(key);
+  return dedupe(key, DEVICES_TTL_MS, async () => {
+    try {
+      const json = await request(`/devices?serial=${encodeURIComponent(serial)}&page=1&limit=1`);
+      const row = deviceRows(json).find((d) => sameSerial(extractSerial(d), serial));
+      if (row) return normalizeDeviceSummary(row);
+      // A server that understood ?serial and found nothing: not registered.
+      if (Number(json?.pagination?.total) === 0) return null;
+    } catch (err) {
+      // 400: a server that rejects the parameter. Anything else is a real failure.
+      if (err?.status !== 400) throw err;
+    }
+    const rows = await getDevices();
+    return rows.find((d) => sameSerial(d.serial, serial)) || null;
+  });
+}
+
+// Filter pill → GET /devices ?status. "phone" = status_reason APP_CONNECTED.
+const STATUS_PARAM = { online: 'ONLINE', offline: 'OFFLINE', phone: 'APP_CONNECTED' };
+
+/**
+ * One page of the registry, searched and filtered on the server:
+ * { items, total, totalPages, counts } where counts covers every device
+ * ({ total, online, offline, phone }), or null when the server sends none.
+ */
+async function getDevicePage({ page = 1, limit = 20, search = '', filter = 'all' } = {}) {
+  const qs = new URLSearchParams({ page: String(page), limit: String(limit) });
+  const q = search.trim();
+  if (q) qs.set('search', q);
+  if (STATUS_PARAM[filter]) qs.set('status', STATUS_PARAM[filter]);
+  const json = await request(`/devices?${qs}`);
+
+  // A server without paging sends the whole list: page it here.
+  if (!json?.pagination) {
+    const all = deviceRows(json).map(normalizeDeviceSummary);
+    const matches = all.filter((d) => d.serial.toLowerCase().includes(q.toLowerCase())
+      && (filter === 'all' || d.status === filter));
+    return {
+      items: matches.slice((page - 1) * limit, page * limit),
+      total: matches.length,
+      totalPages: Math.max(1, Math.ceil(matches.length / limit)),
+      counts: {
+        total: all.length,
+        online: all.filter((d) => d.status === 'online').length,
+        offline: all.filter((d) => d.status === 'offline').length,
+        phone: all.filter((d) => d.status === 'phone').length,
+      },
+    };
+  }
+
+  const p = json.pagination;
+  const by = json.counts?.by_status || null;
+  return {
+    items: deviceRows(json).map(normalizeDeviceSummary),
+    total: Number(p.total) || 0,
+    totalPages: Math.max(1, Number(p.total_pages ?? p.totalPages) || 1),
+    counts: json.counts ? {
+      total: Number(json.counts.total) || 0,
+      online: by?.ONLINE ?? 0,
+      offline: by?.OFFLINE ?? 0,
+      phone: by?.APP_CONNECTED ?? 0,
+    } : null,
+  };
+}
+
 /** For optional parts of a load: a 404 means "none yet"; anything else still fails. */
 const partial = (err) => {
   if (err?.status === 404) return null;
@@ -574,12 +649,12 @@ async function getDeviceDetail(serial, { force = false } = {}) {
   // Manual refresh must bypass both the detail entry and the device list it
   // is built from, otherwise the button appears to do nothing.
   if (force) {
-    invalidate('devices');
+    invalidate(`device:${serial}`);
     invalidate(`detail:${serial}`);
   }
   return dedupe(`detail:${serial}`, DETAIL_TTL_MS, async () => {
-    const [devices, latest, history, syncState, reports] = await Promise.all([
-      getDevices().catch(() => []),
+    const [device, latest, history, syncState, reports] = await Promise.all([
+      getDevice(serial).catch(() => null),
       // A new device has no telemetry yet (404) and sync-state can be missing:
       // show what there is rather than failing the whole device.
       request(`/devices/${encodeURIComponent(serial)}/telemetry/latest`).catch(partial),
@@ -590,7 +665,7 @@ async function getDeviceDetail(serial, { force = false } = {}) {
       getAllReports(serial).catch(() => []),
     ]);
 
-    const summary = devices.find((device) => device.serial === serial) || { serial, model: null, firmware: '—', patient_name: null, raw: {} };
+    const summary = device || { serial, model: null, firmware: '—', patient_name: null, raw: {} };
     // Settings changed on the device arrive as partial UPDATEs; replay them
     // over the last full sync so the screen shows the latest value of each.
     const current = currentSettingsRow([...telemetryRows(latest), ...telemetryRows(history)]);
@@ -680,7 +755,7 @@ async function updateDeviceSettings(serial, settings) {
   await ensureDeviceReachable(serial);
 
   // Cached reads are stale the moment we write, so drop them.
-  invalidate('devices');
+  invalidate('device'); // the list and each device:<serial>
   invalidate(`detail:${serial}`);
 
   return request(`/devices/${encodeURIComponent(serial)}/settings`, {
@@ -710,7 +785,7 @@ async function updateDeviceGroups(serial, groups = {}) {
   await ensureDeviceReachable(serial);
 
   // Cached reads are stale the moment we write, so drop them.
-  invalidate('devices');
+  invalidate('device');
   invalidate(`detail:${serial}`);
 
   return request(`/devices/${encodeURIComponent(serial)}/settings`, {
@@ -755,7 +830,7 @@ async function setTherapy(serial, action) {
   if (action !== 'start') throw new Error(`Invalid therapy action: ${action}`);
   await ensureDeviceReachable(serial);
   noteCommand(serial);
-  invalidate('devices');
+  invalidate('device');
   invalidate(`detail:${serial}`);
   return request(`/devices/${encodeURIComponent(serial)}/therapy/${action}`, { method: 'POST', body: '{}' });
 }
@@ -796,7 +871,7 @@ async function syncReports(serial, { timeoutMs = 180_000, onProgress } = {}) {
     if (state.syncing) { seenSyncing = true; continue; }
     if (seenSyncing || state.progressMarker !== before.progressMarker || Date.now() - started > 15_000) break;
   }
-  invalidate('devices');
+  invalidate('device');
   invalidate(`detail:${serial}`);
   return { stillRunning: Boolean(state.syncing), received };
 }
@@ -993,11 +1068,10 @@ async function pollTherapyStatus(serial, expected, { intervalMs = 2000, timeoutM
   const target = String(expected).toUpperCase();
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
-    const [devices, syncState] = await Promise.all([
-      getDevices({ force: true }),
+    const [device, syncState] = await Promise.all([
+      getDevice(serial, { force: true }),
       getSyncState(serial).catch(() => ({})),
     ]);
-    const device = devices.find((item) => item.serial === serial);
     const status = extractTherapyStatus(device)
       || extractTherapyStatus(device?.raw)
       || extractTherapyStatus(syncState);
@@ -1011,6 +1085,8 @@ async function pollTherapyStatus(serial, expected, { intervalMs = 2000, timeoutM
 
 export const devicesAPI = {
   getDevices,
+  getDevice,
+  getDevicePage,
   ensureDeviceReachable,
   getDeviceDetail,
   getSyncState,
