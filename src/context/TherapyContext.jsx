@@ -230,12 +230,11 @@ export function TherapyProvider({ children }) {
         // The device row doesn't move when new reports land, so every few
         // checks also read the sync marker; that is what catches new values.
         tickNo += 1;
-        const [rows, sync] = await Promise.all([
-          devicesAPI.getDevices({ force: true }),
+        const [row, sync] = await Promise.all([
+          devicesAPI.getDevice(adminActiveSerial, { force: true }),
           tickNo % SYNC_CHECK_EVERY === 1 ? devicesAPI.getSyncState(adminActiveSerial).catch(() => null) : null,
         ]);
         if (sync) syncMark = [sync.progressMarker, sync.last_acknowledgement, sync.sync_status].join('|');
-        const row = rows.find((d) => d.serial === adminActiveSerial);
         // status_reason is in it because OFFLINE → OFFLINE/APP_CONNECTED keeps
         // the same status; without it "Connected to app" waits for the full read.
         const signature = row ? [row.therapy_status, row.raw?.status, row.raw?.status_reason, row.raw?.last_seen, syncMark].join('|') : null;

@@ -85,15 +85,18 @@ export default function DeviceList() {
   const navigate = useNavigate();
   const { lastServerPull, setLastServerPull } = useTherapy();
   const notify = useNotify();
-  const [allDevices, setDevices] = useState([]);
+  // One page of the registry, searched and filtered on the server: at a
+  // thousand devices the whole list took seconds to download on every refresh.
+  const [result, setResult] = useState({ items: [], total: 0, totalPages: 1, counts: null });
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [query, setQuery] = useState('');   // the search, sent once typing pauses
+  const [statusFilter, setStatusFilterState] = useState('all');
   const [fetching, setLoading] = useState(true);
 
   // A dealer sees only their own devices (the server will scope /devices the
   // same way; this keeps the list right until it does).
   const access = useAccess();
-  const devices = useMemo(() => allDevices.filter((d) => access.canSeeDevice(d.serial)), [allDevices, access]);
+  const devices = useMemo(() => result.items.filter((d) => access.canSeeDevice(d.serial)), [result.items, access]);
   const loading = fetching || access.dealerLoading;
 
   const [quickSerial, setQuickSerial] = useState('');
@@ -105,18 +108,40 @@ export default function DeviceList() {
   // sidebar's Dashboard link all read it — clearing it here left those pages
   // with no device and, in Reports' case, a blank screen.
 
-  // Fetch once. `search` deliberately is NOT a dependency: the registry is
-  // filtered client-side below, so keying the fetch on it meant one network
-  // round-trip, one full re-normalize and one GSAP stagger per keystroke —
-  // which froze the page while typing.
+  // A new search or filter starts again at page 1. The search goes to the
+  // server 300 ms after the last keystroke, not on every one.
+  const queryRef = useRef('');
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = search.trim();
+      if (next === queryRef.current) return;
+      queryRef.current = next;
+      setQuery(next);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const setStatusFilter = useCallback((value) => { setStatusFilterState(value); setPage(1); }, []);
+
+  // What the page asks the server for. The live refresh reads it too, so it
+  // re-reads the page on screen; a reply for an older request is dropped.
+  const paramsRef = useRef(null);
+  paramsRef.current = { page, limit: PAGE_SIZE, search: query, filter: statusFilter };
+  const keyOf = (params) => JSON.stringify(params);
+  const loadedRef = useRef(false);
+
   const fetchDevices = useCallback(async () => {
-    setLoading(true);
+    const params = paramsRef.current;
+    if (!loadedRef.current) setLoading(true);
     setLoadError(null);
     try {
-      const data = await devicesAPI.getDevices();
-      setDevices(data);
+      const data = await devicesAPI.getDevicePage(params);
+      if (keyOf(paramsRef.current) !== keyOf(params)) return;
+      setResult(data);
+      loadedRef.current = true;
       setLastServerPull(new Date());
     } catch (e) {
+      if (keyOf(paramsRef.current) !== keyOf(params)) return;
       // A failed load used to reach only the console, so the page fell through
       // to "No devices found matching current filters" — which blames the
       // filters for a server outage.
@@ -137,12 +162,12 @@ export default function DeviceList() {
 
   useEffect(() => {
     fetchDevices();
-  }, [fetchDevices]);
+  }, [fetchDevices, page, query, statusFilter]);
 
-  // Live list: re-read quietly while the tab is visible, so a device going
-  // online, offline, onto the phone app, or starting therapy shows up in its
-  // row without a refresh. Rows are keyed by serial, so React only touches the
-  // rows whose values changed; an unchanged list is not even set.
+  // Live list: re-read the page on screen quietly while the tab is visible, so
+  // a device going online, offline, onto the phone app, or starting therapy
+  // shows up in its row without a refresh. Rows are keyed by serial, so React
+  // only touches the rows whose values changed; an unchanged page is not set.
   useEffect(() => {
     let inFlight = false;
     let failures = 0;
@@ -155,9 +180,11 @@ export default function DeviceList() {
       if (idleFor(IDLE_AFTER_MS) && Date.now() - lastTickAt < IDLE_CHECK_MS) return;
       lastTickAt = Date.now();
       inFlight = true;
+      const params = paramsRef.current;
       try {
-        const data = await devicesAPI.getDevices({ force: true });
-        setDevices((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
+        const data = await devicesAPI.getDevicePage(params);
+        if (keyOf(paramsRef.current) !== keyOf(params)) return;
+        setResult((prev) => (JSON.stringify(prev) === JSON.stringify(data) ? prev : data));
         setLastServerPull(new Date());
         failures = 0;
         nextTryAt = 0;
@@ -220,49 +247,34 @@ export default function DeviceList() {
     }
   };
 
-  // Compute stats on the fly — recomputed only when the registry changes,
-  // not on every keystroke in the search box.
+  // Totals cover every device (the server's counts); AHI and compliance come
+  // from the rows on screen, since GET /devices carries no clinical numbers.
   const { totalCount, onlineCount, criticalCount, complianceAvg } = useMemo(() => {
-    const total = devices.length;
+    const counts = result.counts;
     return {
-      totalCount: total,
-      onlineCount: devices.filter(d => d.status === 'online').length,
+      totalCount: counts ? counts.total : devices.length,
+      onlineCount: counts ? counts.online : devices.filter(d => d.status === 'online').length,
       criticalCount: devices.filter(d => d.ahi > 5.0).length,
       complianceAvg: (() => {
         const known = devices.filter((d) => hasValue(d.compliance_pct));
         return known.length ? Math.round(known.reduce((acc, d) => acc + Number(d.compliance_pct), 0) / known.length) : null;
       })(),
     };
-  }, [devices]);
+  }, [result.counts, devices]);
 
-  const filteredDevices = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    return devices.filter(d => {
-      if (!d.serial.toLowerCase().includes(q)) return false;
-      if (statusFilter === 'online') return d.status === 'online';
-      if (statusFilter === 'offline') return d.status === 'offline';
-      if (statusFilter === 'phone') return d.status === 'phone';
-      return true;
-    });
-  }, [devices, search, statusFilter]);
-
-  // A registry of a thousand devices is unusable as one list — and it also
-  // renders a thousand rows on every keystroke in the search box.
-  const totalPages = Math.max(1, Math.ceil(filteredDevices.length / PAGE_SIZE));
-  const paginated = filteredDevices.length > PAGE_SIZE;
-
-  const pagedDevices = useMemo(() => (
-    paginated ? filteredDevices.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : filteredDevices
-  ), [filteredDevices, page, paginated]);
-
-  // Filtering changes what page 1 means, so go back to it.
-  useEffect(() => { setPage(1); }, [search, statusFilter]);
+  // The server already searched, filtered and paged: these are the rows to show.
+  const filteredDevices = devices;
+  const pagedDevices = devices;
+  const matchCount = result.total;
+  const totalPages = result.totalPages;
+  const paginated = matchCount > PAGE_SIZE;
+  const registryEmpty = (result.counts ? result.counts.total : matchCount) === 0;
 
   // A narrowing filter can leave the current page past the end of the list.
   useEffect(() => { setPage((p) => Math.min(p, totalPages)); }, [totalPages]);
 
-  const firstShown = filteredDevices.length ? (page - 1) * PAGE_SIZE + 1 : 0;
-  const lastShown = Math.min(page * PAGE_SIZE, filteredDevices.length);
+  const firstShown = matchCount ? (page - 1) * PAGE_SIZE + 1 : 0;
+  const lastShown = Math.min(page * PAGE_SIZE, matchCount);
 
   function formatLastPulled(date) {
     if (!date) return 'Never';
@@ -416,8 +428,8 @@ export default function DeviceList() {
           {loading
             ? '…'
             : paginated
-              ? `${firstShown}–${lastShown} of ${filteredDevices.length}`
-              : `${filteredDevices.length} device${filteredDevices.length !== 1 ? 's' : ''}`}
+              ? `${firstShown}–${lastShown} of ${matchCount}`
+              : `${matchCount} device${matchCount !== 1 ? 's' : ''}`}
         </span>
       </div>
 
@@ -429,11 +441,11 @@ export default function DeviceList() {
       ) : filteredDevices.length === 0 ? (
         <div className="admin-empty" style={{ background: 'var(--panel-strong)', borderRadius: 16, padding: 32, border: '1px solid var(--line)', textAlign: 'center' }}>
           <p style={{ margin: 0, color: 'var(--muted)', fontWeight: 600 }}>
-            {devices.length === 0
+            {registryEmpty
               ? 'No devices on this account yet. A device appears here once it has connected to Wi-Fi and sent its first data.'
               : 'No devices match this search or filter.'}
           </p>
-          {devices.length > 0 && (search || statusFilter !== 'all') && (
+          {!registryEmpty && (search || statusFilter !== 'all') && (
             <button className="icon-text-button" style={{ marginTop: 14 }} onClick={() => { setSearch(''); setStatusFilter('all'); }}>Clear search and filter</button>
           )}
         </div>
@@ -575,7 +587,7 @@ export default function DeviceList() {
           {paginated && (
             <nav className="device-pager" aria-label="Device list pages">
               <span className="device-pager-count">
-                Showing <strong>{firstShown}–{lastShown}</strong> of {filteredDevices.length} devices
+                Showing <strong>{firstShown}–{lastShown}</strong> of {matchCount} devices
               </span>
 
               <div className="device-pager-controls">

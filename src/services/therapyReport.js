@@ -56,11 +56,6 @@ function na(value, digits = 1) {
   return Number.isFinite(value) ? value.toFixed(digits) : 'N/A';
 }
 
-/** Leak is read in whole L/min, so its average is shown that way too: 43.7 → "44". */
-function whole(value) {
-  return Number.isFinite(value) ? String(Math.round(value)) : '—';
-}
-
 /** Whole numbers without a decimal, others with one: 12 → "12", 8.5 → "8.5". */
 function trimF(value) {
   const n = Number(value);
@@ -339,7 +334,7 @@ export function buildTherapyReportHTML({ deviceData, sessions, startDate, endDat
 
   const leakPanel = chartSection('Leak', [
     ['Set Threshold', `${r.leakThreshold.toFixed(1)} L/min`, C.purple],
-    ['Maximum (avg)', whole(r.avgLeak), C.text],
+    ['Maximum (avg)', trimF(r.avgLeak), C.text],
   ], barChart({ days, valueKey: 'leak', refMax: 100, refStep: 20, color: C.leak, threshold: r.leakThreshold }));
 
   const ahiPanel = chartSection('AHI (Events/Hour)', [
@@ -483,7 +478,7 @@ ${logoMarkup()}
   ${metricRow('Events per hour', [['AI', num(events.ai, 2)], ['HI', num(events.hi, 2)], ['AHI', num(events.ahi, 2)]])}
   ${mode.bipap ? '' : `
   ${metricRow('Apnea Index - L/Min', [['Central', num(events.central, 2)], ['Obstructive', num(events.obstructive, 2)], ['Unknown', na(events.unknown, 2)]])}
-  ${metricRow('Average Leak - L/Min', [['', whole(r.avgLeak)]])}`}
+  ${metricRow('Average Leak - L/Min', [['', trimF(r.avgLeak)]])}`}
   </tbody></table>
 </section>
 
