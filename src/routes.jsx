@@ -13,6 +13,7 @@ import { lazy } from 'react';
 
 export const loaders = {
   deviceDashboard:    () => import('./pages/DeviceDashboard'),
+  bipapPreview:       () => import('./pages/BipapPreview'),
   deviceList:         () => import('./pages/DeviceList'),
   trends:             () => import('./pages/Trends'),
   reports:            () => import('./pages/Reports'),
@@ -44,7 +45,8 @@ export function prefetch(key) {
 
 /** Map a nav destination to the chunk that renders it. */
 export function routeKeyForPath(path = '') {
-  if (path.startsWith('/device/')) return 'deviceDashboard';
+  if (path.startsWith('/device/') || path.startsWith('/bipap/')) return 'deviceDashboard';
+  if (path === '/bipap') return 'bipapPreview';
   if (path.startsWith('/activity')) return 'activity';
   return {
     '/dashboard': 'deviceDashboard',
@@ -98,6 +100,7 @@ export function prefetchWhenIdle(keys) {
 // ── Lazy components ───────────────────────────────────────────────────────────
 
 export const DeviceDashboard    = lazy(loaders.deviceDashboard);
+export const BipapPreview       = lazy(loaders.bipapPreview);
 export const DeviceList         = lazy(loaders.deviceList);
 export const Trends             = lazy(loaders.trends);
 export const Reports            = lazy(loaders.reports);

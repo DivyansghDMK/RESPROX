@@ -30,6 +30,7 @@ import {
   prefetchWhenIdle,
   routeKeyForPath,
   DeviceDashboard,
+  BipapPreview,
   DeviceList,
   Trends,
   Reports,
@@ -231,6 +232,8 @@ function AppContent() {
               <Route path="/activity/:serial" element={<ActivityLog />} />
               <Route path="/devices" element={<DeviceList />} /> {/* Admin devices page */}
               <Route path="/device/:serial" element={<DeviceDashboard />} />
+              <Route path="/bipap/:serial" element={<DeviceDashboard bipapRoute />} /> {/* BiPAP machine screen */}
+              <Route path="/bipap" element={<BipapPreview />} /> {/* BiPAP screen with sample values */}
               <Route path="/device-info" element={<Devices />} /> {/* Patient device page */}
               <Route path="/mask-fit" element={<MaskFit />} />
               <Route path="/settings" element={<Settings />} /> {/* Device comfort & configuration */}

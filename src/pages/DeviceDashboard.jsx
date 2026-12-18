@@ -239,7 +239,8 @@ const dash = (v, unit = '') => (v == null || Number.isNaN(Number(v)) ? '—' : `
  * A dealer opening a device that isn't theirs (an old link, a typed serial)
  * gets a clear message instead of the device's data.
  */
-export default function DeviceDashboard() {
+// bipapRoute: opened at /bipap/:serial, which always shows the BiPAP screen.
+export default function DeviceDashboard({ bipapRoute = false }) {
   const { serial } = useParams();
   const navigate = useNavigate();
   const access = useAccess();
@@ -253,10 +254,10 @@ export default function DeviceDashboard() {
       </div>
     );
   }
-  return <DeviceDashboardView />;
+  return <DeviceDashboardView bipapRoute={bipapRoute} />;
 }
 
-function DeviceDashboardView() {
+function DeviceDashboardView({ bipapRoute }) {
   const notify = useNotify();
   const access = useAccess();
   const { serial } = useParams();
@@ -428,6 +429,12 @@ function DeviceDashboardView() {
     if (action !== 'start' || !access.controlTherapy || !isOnline || therapyAction) return;
     setConfirmTherapyAction(action);
   };
+
+  // A BiPAP machine opened at /device/:serial moves to its own address.
+  const machineIsBipap = isBipapDevice(device);
+  useEffect(() => {
+    if (!bipapRoute && machineIsBipap && device?.serial === serial) navigate(`/bipap/${encodeURIComponent(serial)}`, { replace: true });
+  }, [bipapRoute, machineIsBipap, device?.serial, serial, navigate]);
 
   useEffect(() => {
     // Initial load. Live updates come from TherapyContext's background refresh,
@@ -641,7 +648,7 @@ function DeviceDashboardView() {
   const draftGroup = modeOf(mode)?.group;
   // Values that break an order rule (EPAP above IPAP…). Push waits until they are fixed.
   const problemCount = draftGroup ? Object.keys(problems(draftGroup, draftGroups[draftGroup], deviceGroups[draftGroup])).length : 0;
-  const bipap = isBipapDevice(device);
+  const bipap = bipapRoute || isBipapDevice(device);
   const canPush = dirty && isOnline && problemCount === 0;
   const settingsLock = !settingsLocked ? null
     : isTherapyRunning ? { note: 'Stop therapy to change mode', card: 'Locked during therapy\nStop therapy on the device to edit' }
