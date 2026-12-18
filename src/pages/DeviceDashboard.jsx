@@ -13,7 +13,7 @@ import { therapyLabel } from '../services/deviceStatus';
 import { formatRamp } from '../services/ramp';
 import { DeviceDashboardSkeleton } from '../components/Skeleton';
 import TherapyModes from '../components/TherapyModes';
-import { BILEVEL, modeOf } from '../services/therapyModes';
+import { BILEVEL, modeOf, problems } from '../services/therapyModes';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { devicesAPI } from '../services/respireeApi';
@@ -286,6 +286,8 @@ function DeviceDashboardView() {
   const [ramp, setRamp]               = useState(null);
   const [bilevel, setBilevel]         = useState({});
   const [saving, setSaving]           = useState(false);
+  // Last mode switch sent from here: 'switching' while waiting, 'no-response' if the device never confirmed it.
+  const [modeStatus, setModeStatus]   = useState(null);
   const [toast, setToast]             = useState(null);
   const [lastPull, setLastPull]       = useState(null);
   const [expandedRow, setExpandedRow] = useState(null);
@@ -515,8 +517,10 @@ function DeviceDashboardView() {
   const resetDraft = () => { if (device) applyDeviceState(device); };
 
   const saveSettings = async () => {
-    if (settingsLocked) return;
+    if (settingsLocked || problemCount) return;
+    const switching = modeOf(mode)?.group !== modeOf(device.settings.therapy_mode)?.group;
     setSaving(true);
+    setModeStatus(switching ? 'switching' : null);
     showToast('Pushing settings...', 'info');
     try {
       const payload = {
@@ -539,12 +543,14 @@ function DeviceDashboardView() {
       });
 
       if (res && res.status === 'NO_CHANGE') {
+        setModeStatus(null);
         confirmed();
         showToast('Nothing to send: the device already has these values.', 'warning');
       } else if (res && res.commandId) {
         showToast('Sent. Waiting for the device to confirm…', 'info');
         const pollRes = await devicesAPI.pollCommandStatus(serial, res.commandId, { timeoutMs: 20000 });
         if (pollRes.status === 'ACKED') {
+          setModeStatus(null);
           confirmed();
           notify.success('Settings acknowledged', {
             message: 'The device confirmed the new settings through the server.',
@@ -556,12 +562,15 @@ function DeviceDashboardView() {
           notify.fromDescription(described);
           showToast(described.title, 'error');
           applyDeviceState(device); // back to what the device actually holds
+          if (switching) setModeStatus('no-response');
           return;
         }
       } else {
+        setModeStatus(null);
         showToast('Sent to the server. The device has not confirmed it yet.', 'info');
       }
     } catch (e) {
+      if (switching) setModeStatus('no-response');
       // The inline toast is easy to miss and disappears; the frame keeps the
       // reason on screen until the user has dealt with it.
       notify.fromError(e, { action: 'save these settings', subject: serial });
@@ -616,6 +625,26 @@ function DeviceDashboardView() {
   // The device refuses setting changes mid-therapy (409), so the UI does not offer them.
   // Pressure, mode, ramp and A-Flex: a dealer may view them but not change them.
   const settingsLocked = isTherapyRunning || Boolean(therapyAction) || !access.editTherapySettings;
+
+  // The draft and the device's own values, per wire group, for the settings block.
+  const draftGroups = {
+    CPAP: { pressure, ramp, aflex },
+    AUTO: { minPressure, maxPressure, ramp, aflex },
+    ...bilevel,
+  };
+  const deviceGroups = {
+    CPAP: { pressure: device.settings.pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
+    AUTO: { minPressure: device.settings.min_pressure, maxPressure: device.settings.max_pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
+    ...(device.settings.bilevel || {}),
+  };
+  const draftGroup = modeOf(mode)?.group;
+  // Values that break an order rule (EPAP above IPAP…). Push waits until they are fixed.
+  const problemCount = draftGroup ? Object.keys(problems(draftGroup, draftGroups[draftGroup], deviceGroups[draftGroup])).length : 0;
+  const canPush = dirty && isOnline && problemCount === 0;
+  const settingsLock = !settingsLocked ? null
+    : isTherapyRunning ? { note: 'Stop therapy to change mode', card: 'Locked during therapy\nStop therapy on the device to edit' }
+      : therapyAction ? { card: 'A therapy command is being applied' }
+        : { card: 'View only' };
 
 
   return (
@@ -843,19 +872,14 @@ function DeviceDashboardView() {
           <fieldset className="settings-fieldset" disabled={settingsLocked}>
           <TherapyModes
             mode={mode}
-            onMode={setMode}
+            onMode={(m) => { setMode(m); setModeStatus(null); }}
             deviceMode={modeOf(device.settings.therapy_mode)?.group || null}
-            values={{
-              CPAP: { pressure, ramp, aflex },
-              AUTO: { minPressure, maxPressure, ramp, aflex },
-              ...bilevel,
-            }}
-            base={{
-              CPAP: { pressure: device.settings.pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
-              AUTO: { minPressure: device.settings.min_pressure, maxPressure: device.settings.max_pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
-              ...(device.settings.bilevel || {}),
-            }}
+            values={draftGroups}
+            base={deviceGroups}
+            locked={settingsLock}
+            status={modeStatus}
             onChange={(group, next) => {
+              setModeStatus(null);
               if (group === 'CPAP' || group === 'AUTO') {
                 if (next.pressure !== undefined) setPressure(next.pressure);
                 if (next.minPressure !== undefined) setMinPressure(next.minPressure);
@@ -876,12 +900,14 @@ function DeviceDashboardView() {
               style={{ padding: '11px 22px', borderRadius: 10, fontWeight: 700, fontSize: 13, background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--muted)', cursor: dirty ? 'pointer' : 'not-allowed', opacity: dirty ? 1 : 0.5 }}>
               Discard Changes
             </button>
-            <button onClick={saveSettings} disabled={isReadOnly || settingsLocked || !dirty || saving || !isOnline}
-              style={{ flex: 1, padding: '11px 22px', borderRadius: 10, fontWeight: 800, fontSize: 14, background: dirty && isOnline ? 'var(--brand-gradient)' : 'var(--bg-e2e8f0)', color: dirty && isOnline ? '#fff' : 'var(--fg-94a3b8)', border: 'none', cursor: dirty && isOnline ? 'pointer' : 'not-allowed', boxShadow: dirty && isOnline ? '0 4px 16px rgba(0,71,204,0.3)' : 'none', transition: 'all 0.25s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            <button onClick={saveSettings} disabled={isReadOnly || settingsLocked || !dirty || saving || !isOnline || problemCount > 0}
+              style={{ flex: 1, padding: '11px 22px', borderRadius: 10, fontWeight: 800, fontSize: 14, background: canPush ? 'var(--brand-gradient)' : 'var(--bg-e2e8f0)', color: canPush ? '#fff' : 'var(--fg-94a3b8)', border: 'none', cursor: canPush ? 'pointer' : 'not-allowed', boxShadow: canPush ? '0 4px 16px rgba(0,71,204,0.3)' : 'none', transition: 'all 0.25s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               {isReadOnly
                 ? <><SaveIcon fontSize="small"/> Read-only</>
                 : saving
                   ? <><span style={{ width: 15, height: 15, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }}/> Applying…</>
+                  : problemCount > 0
+                    ? <>Fix {problemCount} value{problemCount === 1 ? '' : 's'} above to apply changes</>
                   : isOnline
                     ? <><SendIcon fontSize="small"/> Push Settings to Device</>
                     : <>{withPhone ? 'Connected to the phone app' : 'Device offline'}: settings can be sent once it is online</>

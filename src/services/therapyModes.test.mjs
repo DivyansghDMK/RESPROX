@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { modeOf, setField, stepField, groupPatch, isReported, summary, waveform, clampField } from './therapyModes.js';
+import { modeOf, problems, setField, stepField, groupPatch, isReported, summary, waveform, clampField } from './therapyModes.js';
 
 test('modeOf reads every name the server and old screens use', () => {
   assert.equal(modeOf('CPAP').group, 'CPAP');
@@ -21,14 +21,17 @@ test('values stay inside the device limits and on the step grid', () => {
   assert.equal(clampField('ipap', 14.04), 14);
 });
 
-test('EPAP never rises above IPAP, Start EPAP never above EPAP', () => {
-  const v = { ipap: 14, epap: 6, startEpap: 5 };
-  assert.deepEqual(setField(v, 'epap', 16), { ipap: 16, epap: 16, startEpap: 5 });
-  assert.deepEqual(setField(v, 'ipap', 8), { ipap: 8, epap: 6, startEpap: 5 });
-  assert.deepEqual(setField({ ipap: 14, epap: 10, startEpap: 9 }, 'ipap', 7), { ipap: 7, epap: 7, startEpap: 7 });
-  assert.deepEqual(setField(v, 'startEpap', 20), { ipap: 20, epap: 20, startEpap: 20 });
-  assert.deepEqual(setField({ tMin: 0.8, tMax: 1.6 }, 'tMax', 0.5), { tMin: 0.5, tMax: 0.5 });
-  assert.deepEqual(setField({ minPressure: 5, maxPressure: 12 }, 'minPressure', 15), { minPressure: 15, maxPressure: 15 });
+test('broken pairs are flagged on the value the user moved, never corrected', () => {
+  const dev = { ipap: 14, epap: 6, startEpap: 4, tMin: 0.8, tMax: 1.6, sensitivity: 3, riseTimeMs: 350 };
+  assert.deepEqual(setField(dev, 'epap', 15), { ...dev, epap: 15 });
+  assert.deepEqual(problems('S', { ...dev, epap: 15 }, dev), { epap: 'IPAP must be greater than EPAP (IPAP 14.0)' });
+  assert.deepEqual(problems('S', { ...dev, ipap: 6 }, dev), { ipap: 'IPAP must be greater than EPAP (IPAP 6.0)' });
+  assert.deepEqual(problems('S', { ...dev, tMin: 1.8 }, dev), { tMin: 'Must be ≤ Ti max (1.6 s)' });
+  assert.deepEqual(problems('S', dev, dev), {});
+  assert.equal(problems('S', { ...dev, epap: 14 }, dev).epap, 'IPAP must be greater than EPAP (IPAP 14.0)');
+  const vaps = { maxIpap: 20, minIpap: 6, epap: 6, respiRate: 14, tMin: 0.8, tMax: 1.6, sensitivity: 3, riseTimeMs: 350, heightCm: 170, tidalVolumeMl: 500 };
+  assert.deepEqual(problems('VAPS', { ...vaps, minIpap: 22 }, vaps), { minIpap: 'Min IPAP must be ≤ Max IPAP (20.0)' });
+  assert.deepEqual(problems('AUTO', { minPressure: 13, maxPressure: 12 }, { minPressure: 5, maxPressure: 12 }), { minPressure: 'Min must be ≤ Max (12.0)' });
 });
 
 test('steppers move pressures by half a cmH2O and snap to the grid', () => {

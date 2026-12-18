@@ -60,32 +60,42 @@ export function clampField(field, value) {
   return round(Math.min(f.max, Math.max(f.min, stepped)), f.decimals);
 }
 
-// Values that must stay in order, low to high. Moving one pushes its
-// neighbours along rather than refusing the drag, the way the device's own
-// screen behaves: EPAP never above IPAP, Start EPAP never above EPAP.
-const CHAINS = [
-  ['startEpap', 'epap', 'ipap'],
-  ['epap', 'minIpap', 'maxIpap'],
-  ['minPressure', 'maxPressure'],
-  ['tMin', 'tMax'],
+// Pairs that must stay in order, low then high, and how to say it when they
+// do not. A value is never moved behind the user's back: the pair is flagged
+// on the value the user changed, and Apply waits until it is fixed.
+const ORDER = [
+  { lo: 'epap', hi: 'ipap', strict: true, msg: (v) => `IPAP must be greater than EPAP (IPAP ${fmt('ipap', v.ipap)})` },
+  { lo: 'startEpap', hi: 'epap', msg: (v) => `Start EPAP must be ≤ EPAP (${fmt('epap', v.epap)})` },
+  { lo: 'minPressure', hi: 'maxPressure', msg: (v) => `Min must be ≤ Max (${fmt('maxPressure', v.maxPressure)})` },
+  { lo: 'minIpap', hi: 'maxIpap', msg: (v) => `Min IPAP must be ≤ Max IPAP (${fmt('maxIpap', v.maxIpap)})` },
+  { lo: 'epap', hi: 'minIpap', msg: (v) => `EPAP must be ≤ Min IPAP (${fmt('minIpap', v.minIpap)})` },
+  { lo: 'tMin', hi: 'tMax', msg: (v) => `Must be ≤ Ti max (${fmt('tMax', v.tMax)} s)` },
 ];
 
-export function setField(values, field, raw) {
-  const next = { ...values, [field]: clampField(field, raw) };
-  for (const chain of CHAINS) {
-    const at = chain.indexOf(field);
-    if (at < 0) continue;
-    const present = (k) => next[k] != null && Number.isFinite(Number(next[k]));
-    for (let i = at + 1; i < chain.length; i++) {
-      const lo = chain[i - 1], k = chain[i];
-      if (present(k) && present(lo) && next[k] < next[lo]) next[k] = clampField(k, next[lo]);
-    }
-    for (let i = at - 1; i >= 0; i--) {
-      const hi = chain[i + 1], k = chain[i];
-      if (present(k) && present(hi) && next[k] > next[hi]) next[k] = clampField(k, next[hi]);
-    }
+const num = (x) => x != null && x !== '' && Number.isFinite(Number(x));
+
+// { field: message } for every broken pair in a group's values. The message
+// sits on the side the user moved (the one that differs from the device);
+// when both or neither moved, on the low side.
+export function problems(group, values = {}, base = {}) {
+  const fields = GROUP_FIELDS[group] || [];
+  const out = {};
+  for (const r of ORDER) {
+    if (!fields.includes(r.lo) || !fields.includes(r.hi)) continue;
+    const lo = values[r.lo], hi = values[r.hi];
+    if (!num(lo) || !num(hi)) continue;
+    const bad = r.strict ? Number(lo) >= Number(hi) : Number(lo) > Number(hi);
+    if (!bad) continue;
+    const hiMoved = num(base?.[r.hi]) && Number(base[r.hi]) !== Number(hi);
+    const loMoved = num(base?.[r.lo]) && Number(base[r.lo]) !== Number(lo);
+    const at = hiMoved && !loMoved ? r.hi : r.lo;
+    if (!out[at]) out[at] = r.msg(values);
   }
-  return next;
+  return out;
+}
+
+export function setField(values, field, raw) {
+  return { ...values, [field]: clampField(field, raw) };
 }
 
 export function stepField(values, field, dir) {

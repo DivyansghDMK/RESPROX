@@ -186,3 +186,34 @@
   .tm-card { padding: 12px 12px 14px; }
   .tm-mode-now { position: static; margin-top: 4px; }
 }
+
+/* ── Problems ─────────────────────────────────────────────── */
+.tm-error { margin: 0; font-size: 12px; font-weight: 700; color: var(--fg-b91c1c, #b91c1c); }
+.tm-error::before { content: '⊘ '; }
+.tm-dial.is-bad .tm-stepper-val,
+.tm-tile.is-bad .tm-stepper-val,
+.tm-readout.is-bad b { color: var(--fg-b91c1c, #b91c1c); }
+.tm-tile.is-bad { border-color: var(--fg-b91c1c, #b91c1c); background: var(--bg-fee2e2, #fee2e2); }
+.tm-wave.is-bad .tm-wave-line { stroke: var(--fg-b91c1c, #b91c1c); }
+.tm-wave.is-bad stop { stop-color: var(--fg-b91c1c, #b91c1c); }
+.tm-summary.is-busy { color: var(--accent); }
+.tm-summary.is-bad { color: var(--fg-b91c1c, #b91c1c); }
+.tm-summary.is-bad::before { content: '⊘ '; }
+
+/* ── Locked during therapy ────────────────────────────────── */
+.tm-locknote {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin: -4px 0 0; font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.tm.is-locked .tm-mode:not(.is-on) { opacity: .55; }
+.tm.is-locked .tm-card { position: relative; }
+.tm.is-locked .tm-card > * { opacity: .28; filter: blur(.6px); }
+.tm.is-locked .tm-card::after {
+  content: var(--tm-lock);
+  white-space: pre-line; text-align: center; max-width: 80%;
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 8px 14px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .08);
+  font-size: 12px; font-weight: 800; line-height: 1.5; color: var(--text);
+}
