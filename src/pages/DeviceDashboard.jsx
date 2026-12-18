@@ -13,7 +13,8 @@ import { therapyLabel } from '../services/deviceStatus';
 import { formatRamp } from '../services/ramp';
 import { DeviceDashboardSkeleton } from '../components/Skeleton';
 import TherapyModes from '../components/TherapyModes';
-import { BILEVEL, modeOf, problems } from '../services/therapyModes';
+import CpapSettings from '../components/CpapSettings';
+import { BILEVEL, isBipapDevice, modeOf, problems } from '../services/therapyModes';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { devicesAPI } from '../services/respireeApi';
@@ -640,6 +641,7 @@ function DeviceDashboardView() {
   const draftGroup = modeOf(mode)?.group;
   // Values that break an order rule (EPAP above IPAP…). Push waits until they are fixed.
   const problemCount = draftGroup ? Object.keys(problems(draftGroup, draftGroups[draftGroup], deviceGroups[draftGroup])).length : 0;
+  const bipap = isBipapDevice(device);
   const canPush = dirty && isOnline && problemCount === 0;
   const settingsLock = !settingsLocked ? null
     : isTherapyRunning ? { note: 'Stop therapy to change mode', card: 'Locked during therapy\nStop therapy on the device to edit' }
@@ -870,27 +872,34 @@ function DeviceDashboardView() {
           )}
 
           <fieldset className="settings-fieldset" disabled={settingsLocked}>
-          <TherapyModes
-            mode={mode}
-            onMode={(m) => { setMode(m); setModeStatus(null); }}
-            deviceMode={modeOf(device.settings.therapy_mode)?.group || null}
-            values={draftGroups}
-            base={deviceGroups}
-            locked={settingsLock}
-            status={modeStatus}
-            onChange={(group, next) => {
-              setModeStatus(null);
-              if (group === 'CPAP' || group === 'AUTO') {
-                if (next.pressure !== undefined) setPressure(next.pressure);
-                if (next.minPressure !== undefined) setMinPressure(next.minPressure);
-                if (next.maxPressure !== undefined) setMaxPressure(next.maxPressure);
-                setRamp(next.ramp);
-                setAflex(next.aflex);
-              } else {
-                setBilevel((b) => ({ ...b, [group]: next }));
-              }
-            }}
-          />
+          {/* BiPAP machines: six modes (BiPAP Dashboard design). CPAP machines: CPAP / Auto CPAP. */}
+          {bipap ? (
+            <TherapyModes
+              mode={mode}
+              onMode={(m) => { setMode(m); setModeStatus(null); }}
+              deviceMode={modeOf(device.settings.therapy_mode)?.group || null}
+              values={draftGroups}
+              base={deviceGroups}
+              locked={settingsLock}
+              status={modeStatus}
+              onChange={(group, next) => {
+                setModeStatus(null);
+                if (group === 'CPAP' || group === 'AUTO') {
+                  if (next.pressure !== undefined) setPressure(next.pressure);
+                  if (next.minPressure !== undefined) setMinPressure(next.minPressure);
+                  if (next.maxPressure !== undefined) setMaxPressure(next.maxPressure);
+                  setRamp(next.ramp);
+                  setAflex(next.aflex);
+                } else {
+                  setBilevel((b) => ({ ...b, [group]: next }));
+                }
+              }}
+            />
+          ) : (
+            <CpapSettings device={device} mode={mode} setMode={setMode}
+              pressure={pressure} setPressure={setPressure} minPressure={minPressure} setMinPressure={setMinPressure}
+              maxPressure={maxPressure} setMaxPressure={setMaxPressure} aflex={aflex} setAflex={setAflex} ramp={ramp} setRamp={setRamp} />
+          )}
 
           </fieldset>
 

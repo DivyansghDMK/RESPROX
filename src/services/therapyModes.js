@@ -185,3 +185,16 @@ export function waveform(group, v = {}, { w = 600, h = 140, pad = 14 } = {}) {
     : [{ key: 'ipap', y: yi }, { key: 'epap', y: ye }];
   return { d, band: vaps ? [y(v.maxIpap ?? 20), y(v.minIpap ?? 6)] : null, levels };
 }
+
+// BiPAP machines get the six-mode settings; CPAP machines keep CPAP / Auto.
+// The machine says what it is in FULL_SYNC byte 2 (the server's device_type);
+// a machine already in a BiPAP mode is one too. BiPAP serials will also have
+// their own prefix: add it to BIPAP_SERIAL once it is fixed.
+export const BIPAP_SERIAL = null; // e.g. /^BVT/i
+
+export function isBipapDevice(device) {
+  if (!device) return false;
+  if (String(device.device_type || '').toUpperCase() === 'BIPAP') return true;
+  if (BIPAP_SERIAL && BIPAP_SERIAL.test(String(device.serial || ''))) return true;
+  return BILEVEL.includes(modeOf(device.settings?.therapy_mode)?.group);
+}

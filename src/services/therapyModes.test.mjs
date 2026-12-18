@@ -63,3 +63,12 @@ test('summary and waveform describe the settings', () => {
   assert.match(w.d, /^M0 /);
   assert.equal(waveform('CPAP', { pressure: 12 }).levels.length, 1);
 });
+
+test('BiPAP machines are told apart from CPAP machines', async () => {
+  const { isBipapDevice } = await import('./therapyModes.js');
+  assert.equal(isBipapDevice({ device_type: 'BIPAP', serial: 'X1' }), true);
+  assert.equal(isBipapDevice({ device_type: 'bipap' }), true);
+  assert.equal(isBipapDevice({ device_type: 'CPAP', serial: 'CVT3000001', settings: { therapy_mode: 'CPAP' } }), false);
+  assert.equal(isBipapDevice({ device_type: '', settings: { therapy_mode: 'ST' } }), true);
+  assert.equal(isBipapDevice(null), false);
+});
