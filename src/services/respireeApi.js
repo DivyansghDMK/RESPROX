@@ -1,3 +1,4 @@
+import { BILEVEL, groupPatch, modeOf } from './therapyModes.js';
 import { clearCognitoSession, getCognitoSession, refreshCognitoSession, loginWithTeamKey, signedInAt, TEAM_KEY_STORAGE } from './respireeAuth';
 import { sessionOver } from './sessionLength';
 import { parseReportRows } from './reportFileParser';
@@ -312,6 +313,8 @@ function normalizeDeviceDetail(summary, latest, history, syncState, reports = []
     aflex: telemetry.aflex ?? null,
     ramp: telemetry.ramp ?? null,
     ...comfortOptionSettings(latestDataPayload),
+    // BiPAP groups as the device reported them (null when it did not).
+    bilevel: Object.fromEntries(BILEVEL.map((g) => [g, latestDataPayload[g] ? { ...latestDataPayload[g] } : null])),
   };
 
   return {
@@ -718,35 +721,30 @@ async function updateDeviceSettings(serial, settings) {
     const current = currentSettingsRow([...telemetryRows(latest), ...telemetryRows(history)]);
     const latestData = current || latest?.data || latest?.telemetry || latest || {};
     baseline = latestData.decoded_payload || latestData.modes || {};
-    currentMode = latestData.mode || latestData.activeMode || null;
+    currentMode = modeOf(latestData.mode || latestData.activeMode)?.group || null;
   } catch (err) {
     console.warn("[respireeApi] Failed to fetch latest telemetry for baseline settings comparison:", err);
   }
 
-  const proposedMode = /auto/i.test(String(settings.therapy_mode)) ? 'AUTO'
-    : settings.therapy_mode === 'CPAP' ? 'CPAP' : null;
-  const fields = proposedMode === 'CPAP'
+  const proposedMode = modeOf(settings.therapy_mode)?.group || null;
+  const values = proposedMode === 'CPAP'
     ? { pressure: settings.pressure, ramp: settings.ramp, aflex: settings.aflex }
-    : { minPressure: settings.min_pressure, maxPressure: settings.max_pressure, aflex: settings.aflex, ramp: settings.ramp };
+    : proposedMode === 'AUTO'
+      ? { minPressure: settings.min_pressure, maxPressure: settings.max_pressure, aflex: settings.aflex, ramp: settings.ramp }
+      : settings.bilevel?.[proposedMode];
 
   // Never invent a value for a real device: every field must come from the
   // device or the user. Refuse rather than fill a gap with a guess.
-  const missing = proposedMode
-    ? Object.entries(fields).filter(([, v]) => v == null || !Number.isFinite(Number(v))).map(([k]) => k)
-    : ['therapy mode'];
-  if (missing.length) {
+  // The API takes exactly one mode per request: { "CPAP": {...} }, { "S": {...} }.
+  // A mode switch sends the whole mode; otherwise only the fields that changed.
+  const { patch, missing } = proposedMode
+    ? groupPatch(proposedMode, values, baseline[proposedMode], proposedMode !== currentMode)
+    : { missing: ['therapy mode'] };
+  if (missing?.length) {
     const err = new Error(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set, so nothing was sent to the device.`);
     err.code = 'INCOMPLETE_SETTINGS';
     throw err;
   }
-  const values = Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, Number(v)]));
-
-  // The API takes exactly one mode per request: { "CPAP": {...} } or { "AUTO": {...} }.
-  // A mode switch sends the whole mode; otherwise only the fields that changed.
-  const base = baseline[proposedMode] || {};
-  const patch = proposedMode !== currentMode
-    ? values
-    : Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== base[k]));
   const payload = Object.keys(patch).length ? { [proposedMode]: patch } : {};
 
   if (!Object.keys(payload).length) {
