@@ -189,8 +189,9 @@ export function waveform(group, v = {}, { w = 600, h = 140, pad = 14 } = {}) {
 // BiPAP machines get the six-mode settings; CPAP machines keep CPAP / Auto.
 // The machine says what it is in FULL_SYNC byte 2 (the server's device_type);
 // a machine already in a BiPAP mode is one too. BiPAP serials will also have
-// their own prefix: add it to BIPAP_SERIAL once it is fixed.
-export const BIPAP_SERIAL = null; // e.g. /^BVT/i
+// their own prefix: BVT + 7 digits or BV + 9 (CPAP is CVT / CV), the same
+// formats Care's fleet stock accepts.
+export const BIPAP_SERIAL = /^(BVT[0-9]{7}|BV[0-9]{9})$/i;
 
 export function isBipapDevice(device) {
   if (!device) return false;

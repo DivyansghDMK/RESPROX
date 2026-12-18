@@ -70,5 +70,8 @@ test('BiPAP machines are told apart from CPAP machines', async () => {
   assert.equal(isBipapDevice({ device_type: 'bipap' }), true);
   assert.equal(isBipapDevice({ device_type: 'CPAP', serial: 'CVT3000001', settings: { therapy_mode: 'CPAP' } }), false);
   assert.equal(isBipapDevice({ device_type: '', settings: { therapy_mode: 'ST' } }), true);
+  assert.equal(isBipapDevice({ serial: 'BVT0000001' }), true);
+  assert.equal(isBipapDevice({ serial: 'BV123456789' }), true);
+  assert.equal(isBipapDevice({ serial: 'CVT3000001' }), false);
   assert.equal(isBipapDevice(null), false);
 });
