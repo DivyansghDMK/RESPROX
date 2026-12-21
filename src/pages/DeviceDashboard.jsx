@@ -10,8 +10,11 @@ import PacketLog from '../components/PacketLog';
 import SessionLog from '../components/SessionLog';
 import { rebuildPacket } from '../services/packetLog';
 import { therapyLabel } from '../services/deviceStatus';
-import { formatRamp, stepRamp } from '../services/ramp';
+import { formatRamp } from '../services/ramp';
 import { DeviceDashboardSkeleton } from '../components/Skeleton';
+import TherapyModes from '../components/TherapyModes';
+import CpapSettings from '../components/CpapSettings';
+import { BILEVEL, isBipapDevice, modeOf, problems } from '../services/therapyModes';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { devicesAPI } from '../services/respireeApi';
@@ -22,24 +25,11 @@ import { describeCommandStatus, describeError } from '../services/apiError';
 import SendIcon from '@mui/icons-material/Send';
 import SaveIcon from '@mui/icons-material/Save';
 import RefreshIcon from '@mui/icons-material/Refresh';
-import {
-  MinusIcon, PlusIcon,
-} from '../components/Icons';
 
 // ── Icon helpers ──────────────────────────────────────────────────────────────
 const ArrowLeft = () => (
   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
     <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
-  </svg>
-);
-const CpapIcon = () => (
-  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <path d="M3 12h18M3 6h18M3 18h12"/>
-  </svg>
-);
-const AutoIcon = () => (
-  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
   </svg>
 );
 
@@ -118,25 +108,15 @@ const MiniBarChart = React.memo(function MiniBarChart({ sessions = [], valueKey,
   );
 });
 
-// ── Styled Slider ─────────────────────────────────────────────────────────────
-const StyledSlider = React.memo(function StyledSlider({ value, min, max, step, onChange, label }) {
-  const pct = ((value - min) / (max - min)) * 100;
-  return (
-    <div>
-      <input type="range" min={min} max={max} step={step} value={value}
-        onChange={e => onChange(parseFloat(e.target.value))}
-        className="custom-range-slider"
-        style={{ '--progress': `${pct}%`, width: '100%' }}
-        aria-label={label}
-      />
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--fg-94a3b8)', marginTop: 1 }}>
-        <span>{min}</span>
-        <span>Range: {min}–{max} cmH₂O</span>
-        <span>{max}</span>
-      </div>
-    </div>
-  );
-});
+// A BiPAP group counts as edited only for the mode on screen: that is the one
+// Push sends.
+function bilevelEdited(mode, draft, settings) {
+  const group = modeOf(mode)?.group;
+  if (!BILEVEL.includes(group)) return false;
+  const a = draft?.[group] || {}, b = settings?.bilevel?.[group] || {};
+  return Object.keys({ ...a, ...b }).some((k) => Number(a[k]) !== Number(b[k]));
+}
+
 
 // The backend's last_synced is a 10-digit YYMMDDHHMM string (e.g. 2608151430).
 function formatSyncStamp(value) {
@@ -250,7 +230,6 @@ function pageList(current, total) {
 }
 
 /** One decimal, or "—" for a value that is missing or not a number. Never throws. */
-const fmt1 = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v).toFixed(1) : '—');
 
 // Missing values read as "—", never as a 0 that looks like a measurement.
 const dash = (v, unit = '') => (v == null || Number.isNaN(Number(v)) ? '—' : `${v}${unit}`);
@@ -260,7 +239,8 @@ const dash = (v, unit = '') => (v == null || Number.isNaN(Number(v)) ? '—' : `
  * A dealer opening a device that isn't theirs (an old link, a typed serial)
  * gets a clear message instead of the device's data.
  */
-export default function DeviceDashboard() {
+// bipapRoute: opened at /bipap/:serial, which always shows the BiPAP screen.
+export default function DeviceDashboard({ bipapRoute = false }) {
   const { serial } = useParams();
   const navigate = useNavigate();
   const access = useAccess();
@@ -274,10 +254,10 @@ export default function DeviceDashboard() {
       </div>
     );
   }
-  return <DeviceDashboardView />;
+  return <DeviceDashboardView bipapRoute={bipapRoute} />;
 }
 
-function DeviceDashboardView() {
+function DeviceDashboardView({ bipapRoute }) {
   const notify = useNotify();
   const access = useAccess();
   const { serial } = useParams();
@@ -306,7 +286,10 @@ function DeviceDashboardView() {
   const [maxPressure, setMaxPressure] = useState(null);
   const [aflex, setAflex]             = useState(null);
   const [ramp, setRamp]               = useState(null);
+  const [bilevel, setBilevel]         = useState({});
   const [saving, setSaving]           = useState(false);
+  // Last mode switch sent from here: 'switching' while waiting, 'no-response' if the device never confirmed it.
+  const [modeStatus, setModeStatus]   = useState(null);
   const [toast, setToast]             = useState(null);
   const [lastPull, setLastPull]       = useState(null);
   const [expandedRow, setExpandedRow] = useState(null);
@@ -335,6 +318,7 @@ function DeviceDashboardView() {
     setMaxPressure(data.settings.max_pressure);
     setAflex(data.settings.aflex);
     setRamp(data.settings.ramp);
+    setBilevel(data.settings.bilevel || {});
   };
 
   const fetchDevice = useCallback(async (silent = false, force = false) => {
@@ -446,6 +430,12 @@ function DeviceDashboardView() {
     setConfirmTherapyAction(action);
   };
 
+  // A BiPAP machine opened at /device/:serial moves to its own address.
+  const machineIsBipap = isBipapDevice(device);
+  useEffect(() => {
+    if (!bipapRoute && machineIsBipap && device?.serial === serial) navigate(`/bipap/${encodeURIComponent(serial)}`, { replace: true });
+  }, [bipapRoute, machineIsBipap, device?.serial, serial, navigate]);
+
   useEffect(() => {
     // Initial load. Live updates come from TherapyContext's background refresh,
     // followed below.
@@ -478,8 +468,8 @@ function DeviceDashboardView() {
     if (!device) return false;
     const s = device.settings;
     return mode !== s.therapy_mode || pressure !== s.pressure || minPressure !== s.min_pressure ||
-      maxPressure !== s.max_pressure || aflex !== s.aflex || ramp !== s.ramp;
-  }, [device, mode, pressure, minPressure, maxPressure, aflex, ramp]);
+      maxPressure !== s.max_pressure || aflex !== s.aflex || ramp !== s.ramp || bilevelEdited(mode, bilevel, s);
+  }, [device, mode, pressure, minPressure, maxPressure, aflex, ramp, bilevel]);
 
   // Follow the shared live refresh: changes made on the device itself (start,
   // stop, settings) show up here. The editable settings follow too, unless the
@@ -487,7 +477,7 @@ function DeviceDashboardView() {
   const busyRef = useRef(false);
   const base = draftBase.current;
   const edited = Boolean(base) && (mode !== base.therapy_mode || pressure !== base.pressure || minPressure !== base.min_pressure ||
-    maxPressure !== base.max_pressure || aflex !== base.aflex || ramp !== base.ramp);
+    maxPressure !== base.max_pressure || aflex !== base.aflex || ramp !== base.ramp || bilevelEdited(mode, bilevel, base));
   busyRef.current = edited || saving || Boolean(therapyAction);
   useEffect(() => {
     if (!deviceData || !device || deviceData === device || deviceData.serial !== device.serial) return;
@@ -535,35 +525,40 @@ function DeviceDashboardView() {
   const resetDraft = () => { if (device) applyDeviceState(device); };
 
   const saveSettings = async () => {
-    if (settingsLocked) return;
+    if (settingsLocked || problemCount) return;
+    const switching = modeOf(mode)?.group !== modeOf(device.settings.therapy_mode)?.group;
     setSaving(true);
+    setModeStatus(switching ? 'switching' : null);
     showToast('Pushing settings...', 'info');
     try {
       const payload = {
-        therapy_mode: mode, // CPAP or AUTO CPAP
+        therapy_mode: mode, // CPAP, AUTO CPAP, S, ST, T or VAPS
         pressure,
         min_pressure: minPressure,
         max_pressure: maxPressure,
         aflex,
         ramp,
+        bilevel,
       };
       
       const res = await devicesAPI.updateDeviceSettings(serial, payload);
       // The draft becomes the device's settings only once the device has them.
       const confirmed = () => setDevice((d) => {
         if (!d) return d;
-        const settings = { ...d.settings, therapy_mode: mode, pressure, min_pressure: minPressure, max_pressure: maxPressure, aflex, ramp };
+        const settings = { ...d.settings, therapy_mode: mode, pressure, min_pressure: minPressure, max_pressure: maxPressure, aflex, ramp, bilevel };
         draftBase.current = settings;
         return { ...d, settings };
       });
 
       if (res && res.status === 'NO_CHANGE') {
+        setModeStatus(null);
         confirmed();
         showToast('Nothing to send: the device already has these values.', 'warning');
       } else if (res && res.commandId) {
         showToast('Sent. Waiting for the device to confirm…', 'info');
         const pollRes = await devicesAPI.pollCommandStatus(serial, res.commandId, { timeoutMs: 20000 });
         if (pollRes.status === 'ACKED') {
+          setModeStatus(null);
           confirmed();
           notify.success('Settings acknowledged', {
             message: 'The device confirmed the new settings through the server.',
@@ -575,12 +570,15 @@ function DeviceDashboardView() {
           notify.fromDescription(described);
           showToast(described.title, 'error');
           applyDeviceState(device); // back to what the device actually holds
+          if (switching) setModeStatus('no-response');
           return;
         }
       } else {
+        setModeStatus(null);
         showToast('Sent to the server. The device has not confirmed it yet.', 'info');
       }
     } catch (e) {
+      if (switching) setModeStatus('no-response');
       // The inline toast is easy to miss and disappears; the frame keeps the
       // reason on screen until the user has dealt with it.
       notify.fromError(e, { action: 'save these settings', subject: serial });
@@ -635,6 +633,27 @@ function DeviceDashboardView() {
   // The device refuses setting changes mid-therapy (409), so the UI does not offer them.
   // Pressure, mode, ramp and A-Flex: a dealer may view them but not change them.
   const settingsLocked = isTherapyRunning || Boolean(therapyAction) || !access.editTherapySettings;
+
+  // The draft and the device's own values, per wire group, for the settings block.
+  const draftGroups = {
+    CPAP: { pressure, ramp, aflex },
+    AUTO: { minPressure, maxPressure, ramp, aflex },
+    ...bilevel,
+  };
+  const deviceGroups = {
+    CPAP: { pressure: device.settings.pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
+    AUTO: { minPressure: device.settings.min_pressure, maxPressure: device.settings.max_pressure, ramp: device.settings.ramp, aflex: device.settings.aflex },
+    ...(device.settings.bilevel || {}),
+  };
+  const draftGroup = modeOf(mode)?.group;
+  // Values that break an order rule (EPAP above IPAP…). Push waits until they are fixed.
+  const problemCount = draftGroup ? Object.keys(problems(draftGroup, draftGroups[draftGroup], deviceGroups[draftGroup])).length : 0;
+  const bipap = bipapRoute || isBipapDevice(device);
+  const canPush = dirty && isOnline && problemCount === 0;
+  const settingsLock = !settingsLocked ? null
+    : isTherapyRunning ? { note: 'Stop therapy to change mode', card: 'Locked during therapy\nStop therapy on the device to edit' }
+      : therapyAction ? { card: 'A therapy command is being applied' }
+        : { card: 'View only' };
 
 
   return (
@@ -801,11 +820,15 @@ function DeviceDashboardView() {
               fixed pressure; only AUTO CPAP moves between a min and a max. */}
           {(() => {
             const s = device.settings;
-            const auto = /auto/i.test(String(s.therapy_mode || ''));
-            const ceiling = auto ? s.max_pressure : s.pressure;
-            const setLine = auto
-              ? (s.min_pressure != null && s.max_pressure != null ? `Range set: ${s.min_pressure}–${s.max_pressure} cmH₂O` : null)
-              : (s.pressure != null ? `Fixed pressure set: ${s.pressure} cmH₂O` : null);
+            const group = modeOf(s.therapy_mode)?.group;
+            const auto = group === 'AUTO';
+            const bi = BILEVEL.includes(group) ? s.bilevel?.[group] : null;
+            const ceiling = bi ? (bi.ipap ?? bi.maxIpap) : auto ? s.max_pressure : s.pressure;
+            const setLine = bi
+              ? (bi.ipap != null ? `Set: IPAP ${bi.ipap} / EPAP ${bi.epap} cmH₂O` : bi.maxIpap != null ? `Set: IPAP ${bi.minIpap}–${bi.maxIpap} / EPAP ${bi.epap} cmH₂O` : null)
+              : auto
+                ? (s.min_pressure != null && s.max_pressure != null ? `Range set: ${s.min_pressure}–${s.max_pressure} cmH₂O` : null)
+                : (s.pressure != null ? `Fixed pressure set: ${s.pressure} cmH₂O` : null);
             return (
           <LiveValue style={card} scope={serial} watch={`${ld.pressure_95}|${s.therapy_mode}|${ceiling}|${s.min_pressure}`}>
             <div style={cardEyebrow}>Pressure · latest session</div>
@@ -856,126 +879,34 @@ function DeviceDashboardView() {
           )}
 
           <fieldset className="settings-fieldset" disabled={settingsLocked}>
-          {/* Mode Toggle */}
-          <div style={{ display: 'flex', gap: 10, marginBottom: 22, background: 'var(--panel-strong)', borderRadius: 12, padding: 6, border: '1px solid var(--line)' }}>
-            {['CPAP', 'AUTO CPAP'].map(m => (
-              <button key={m} onClick={() => setMode(m)}
-                style={{
-                  flex: 1, padding: '10px', borderRadius: 8, fontWeight: 700, fontSize: 13,
-                  border: 'none', cursor: 'pointer', transition: 'all 0.25s',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,
-                  background: mode === m ? 'var(--brand-gradient)' : 'transparent',
-                  color: mode === m ? '#fff' : 'var(--muted)',
-                  boxShadow: mode === m ? '0 2px 12px rgba(13,125,230,0.25)' : 'none',
-                }}>
-                {m === 'CPAP' ? <CpapIcon/> : <AutoIcon/>} {m}
-              </button>
-            ))}
-          </div>
-
-          {(() => {
-            const maxLimit = 20;
-            const s0 = device.settings;
-            const reported = mode === 'CPAP'
-              ? s0.pressure != null && s0.ramp != null && s0.aflex != null
-              : mode === 'AUTO CPAP' && s0.min_pressure != null && s0.max_pressure != null && s0.aflex != null && s0.ramp != null;
-            if (!reported) {
-              return (
-                <div className="therapy-lock-note" role="status">
-                  {mode
-                    ? <><strong>Not reported by the device.</strong> It has not sent its {mode} settings, so they can't be shown or changed here.</>
-                    : <><strong>Mode not reported.</strong> The device has not said which therapy mode it is in. Choose a mode above to see its settings.</>}
-                </div>
-              );
-            }
-
-            return mode === 'CPAP' ? (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                  <div style={fieldLabel}>Fixed Pressure</div>
-                  <span style={modeBadge}>Fixed Mode (Range: 4–{maxLimit} cmH₂O)</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 12, flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <button aria-label="Decrease pressure" onClick={() => setPressure(v => Math.max(4, +(v - 0.1).toFixed(1)))} style={stepBtn}><MinusIcon/></button>
-                    <div style={{ textAlign: 'center', minWidth: 110 }}>
-                      <span style={{ fontSize: 32, fontWeight: 900, color: 'var(--accent)' }}>{fmt1(pressure)}</span>
-                      <span style={{ fontSize: 14, color: 'var(--fg-64748b)', marginLeft: 4 }}>cmH₂O</span>
-                      {device.settings.pressure !== pressure && <div style={{ ...changedTag, display: 'block', margin: '2px auto 0' }}>was {fmt1(device.settings.pressure)}</div>}
-                    </div>
-                    <button aria-label="Increase pressure" onClick={() => setPressure(v => Math.min(maxLimit, +(v + 0.1).toFixed(1)))} style={stepBtn}><PlusIcon/></button>
-                  </div>
-                  <div style={{ flex: '1 1 200px', minWidth: 150 }}>
-                    <StyledSlider value={Math.min(pressure, maxLimit)} min={4} max={maxLimit} step={0.1} onChange={setPressure} label="Pressure"/>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 14, borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
-                  <span style={fieldLabel}>Ramp Time</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRamp(v, -1))} style={stepBtn}><MinusIcon/></button>
-                    <span style={{ fontWeight: 800, fontSize: 16, color: 'var(--fg-163257)', minWidth: 110, textAlign: 'center' }}>{formatRamp(ramp)}</span>
-                    <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRamp(v, 1))} style={stepBtn}><PlusIcon/></button>
-                  </div>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>Off, Auto, or 5 to 45 min</span>
-                  {device.settings.ramp !== ramp && <span style={changedTag}>was {formatRamp(device.settings.ramp)}</span>}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 14, marginTop: 14, borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
-                  <span style={fieldLabel}>Aflex (EPR)</span>
-                  <div style={{ display: 'flex', gap: 8, flex: '1 1 220px', maxWidth: 320 }}>
-                    {['Off', '1', '2', '3'].map((lbl, idx) => (
-                      <button key={lbl} onClick={() => setAflex(idx)} style={{ flex: 1, padding: '10px 4px', borderRadius: 8, fontSize: 13, fontWeight: 700, border: '1.5px solid', cursor: 'pointer', transition: 'all 0.2s', borderColor: aflex === idx ? 'transparent' : 'var(--line)', background: aflex === idx ? 'var(--brand-gradient)' : 'var(--panel)', color: aflex === idx ? '#fff' : 'var(--muted)' }}>{lbl}</button>
-                    ))}
-                  </div>
-                  {device.settings.aflex !== aflex && <span style={changedTag}>was {device.settings.aflex === 0 ? 'Off' : device.settings.aflex}</span>}
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-                  <div style={fieldLabel}>{mode === 'BiPAP' ? 'BiPAP Settings' : 'Auto CPAP Settings'}</div>
-                  <span style={{ ...modeBadge, background: 'var(--bg-e0f2fe)', color: 'var(--fg-0369a1)' }}>Auto Adjusting (Range: 4–{maxLimit} cmH₂O)</span>
-                </div>
-                <div className="dashboard-two-col" style={{ gap: 20, marginBottom: 16 }}>
-                  {[
-                    { label: 'Min Pressure', val: Math.min(minPressure, maxPressure), changed: device.settings.min_pressure !== minPressure, was: device.settings.min_pressure, dec: () => setMinPressure(v => Math.max(4, +(v - 0.1).toFixed(1))), inc: () => setMinPressure(v => Math.min(maxPressure, +(v + 0.1).toFixed(1))), sliderMax: maxLimit, onChange: (v) => setMinPressure(Math.min(v, maxPressure)) },
-                    { label: 'Max Pressure', val: Math.min(maxPressure, maxLimit), changed: device.settings.max_pressure !== maxPressure, was: device.settings.max_pressure, dec: () => setMaxPressure(v => Math.max(minPressure, +(v - 0.1).toFixed(1))), inc: () => setMaxPressure(v => Math.min(maxLimit, +(v + 0.1).toFixed(1))), sliderMax: maxLimit, onChange: (v) => setMaxPressure(Math.max(v, minPressure)) },
-                  ].map(({ label, val, changed, was, dec, inc, sliderMax, onChange }) => (
-                    <div key={label}>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 8 }}>{label}</div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                        <button aria-label={`Decrease ${label}`} onClick={dec} style={stepBtn}><MinusIcon/></button>
-                        <span style={{ fontSize: 26, fontWeight: 900, color: 'var(--fg-163257)' }}>{fmt1(val)}</span>
-                        <span style={{ fontSize: 12, color: 'var(--fg-64748b)' }}>cmH₂O</span>
-                        <button aria-label={`Increase ${label}`} onClick={inc} style={stepBtn}><PlusIcon/></button>
-                        {changed && <span style={changedTag}>was {fmt1(was)}</span>}
-                      </div>
-                      <StyledSlider value={val} min={4} max={sliderMax} step={0.1} onChange={onChange} label={label}/>
-                    </div>
-                  ))}
-                </div>
-                <div className="dashboard-two-col" style={{ gap: 20, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 8 }}>Aflex (EPR)</div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      {['Off', '1', '2', '3'].map((lbl, idx) => (
-                        <button key={lbl} onClick={() => setAflex(idx)} style={{ flex: 1, padding: '10px 4px', borderRadius: 8, fontSize: 13, fontWeight: 700, border: '1.5px solid', cursor: 'pointer', transition: 'all 0.2s', borderColor: aflex === idx ? 'transparent' : 'var(--line)', background: aflex === idx ? 'var(--brand-gradient)' : 'var(--panel)', color: aflex === idx ? '#fff' : 'var(--muted)' }}>{lbl}</button>
-                      ))}
-                    </div>
-                    {device.settings.aflex !== aflex && <div style={{ ...changedTag, marginTop: 4 }}>was: {device.settings.aflex}</div>}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 8 }}>Ramp Time</div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <button aria-label="Decrease ramp time" onClick={() => setRamp(v => stepRamp(v, -1))} style={stepBtn}><MinusIcon/></button>
-                      <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--fg-163257)', minWidth: 100, textAlign: 'center' }}>{formatRamp(ramp)}</span>
-                      <button aria-label="Increase ramp time" onClick={() => setRamp(v => stepRamp(v, 1))} style={stepBtn}><PlusIcon/></button>
-                      {device.settings.ramp !== ramp && <span style={changedTag}>was {formatRamp(device.settings.ramp)}</span>}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {/* BiPAP machines: six modes (BiPAP Dashboard design). CPAP machines: CPAP / Auto CPAP. */}
+          {bipap ? (
+            <TherapyModes
+              mode={mode}
+              onMode={(m) => { setMode(m); setModeStatus(null); }}
+              deviceMode={modeOf(device.settings.therapy_mode)?.group || null}
+              values={draftGroups}
+              base={deviceGroups}
+              locked={settingsLock}
+              status={modeStatus}
+              onChange={(group, next) => {
+                setModeStatus(null);
+                if (group === 'CPAP' || group === 'AUTO') {
+                  if (next.pressure !== undefined) setPressure(next.pressure);
+                  if (next.minPressure !== undefined) setMinPressure(next.minPressure);
+                  if (next.maxPressure !== undefined) setMaxPressure(next.maxPressure);
+                  setRamp(next.ramp);
+                  setAflex(next.aflex);
+                } else {
+                  setBilevel((b) => ({ ...b, [group]: next }));
+                }
+              }}
+            />
+          ) : (
+            <CpapSettings device={device} mode={mode} setMode={setMode}
+              pressure={pressure} setPressure={setPressure} minPressure={minPressure} setMinPressure={setMinPressure}
+              maxPressure={maxPressure} setMaxPressure={setMaxPressure} aflex={aflex} setAflex={setAflex} ramp={ramp} setRamp={setRamp} />
+          )}
 
           </fieldset>
 
@@ -985,12 +916,14 @@ function DeviceDashboardView() {
               style={{ padding: '11px 22px', borderRadius: 10, fontWeight: 700, fontSize: 13, background: 'var(--panel)', border: '1px solid var(--line)', color: 'var(--muted)', cursor: dirty ? 'pointer' : 'not-allowed', opacity: dirty ? 1 : 0.5 }}>
               Discard Changes
             </button>
-            <button onClick={saveSettings} disabled={isReadOnly || settingsLocked || !dirty || saving || !isOnline}
-              style={{ flex: 1, padding: '11px 22px', borderRadius: 10, fontWeight: 800, fontSize: 14, background: dirty && isOnline ? 'var(--brand-gradient)' : 'var(--bg-e2e8f0)', color: dirty && isOnline ? '#fff' : 'var(--fg-94a3b8)', border: 'none', cursor: dirty && isOnline ? 'pointer' : 'not-allowed', boxShadow: dirty && isOnline ? '0 4px 16px rgba(0,71,204,0.3)' : 'none', transition: 'all 0.25s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            <button onClick={saveSettings} disabled={isReadOnly || settingsLocked || !dirty || saving || !isOnline || problemCount > 0}
+              style={{ flex: 1, padding: '11px 22px', borderRadius: 10, fontWeight: 800, fontSize: 14, background: canPush ? 'var(--brand-gradient)' : 'var(--bg-e2e8f0)', color: canPush ? '#fff' : 'var(--fg-94a3b8)', border: 'none', cursor: canPush ? 'pointer' : 'not-allowed', boxShadow: canPush ? '0 4px 16px rgba(0,71,204,0.3)' : 'none', transition: 'all 0.25s', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
               {isReadOnly
                 ? <><SaveIcon fontSize="small"/> Read-only</>
                 : saving
                   ? <><span style={{ width: 15, height: 15, border: '2px solid rgba(255,255,255,0.4)', borderTopColor: '#fff', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }}/> Applying…</>
+                  : problemCount > 0
+                    ? <>Fix {problemCount} value{problemCount === 1 ? '' : 's'} above to apply changes</>
                   : isOnline
                     ? <><SendIcon fontSize="small"/> Push Settings to Device</>
                     : <>{withPhone ? 'Connected to the phone app' : 'Device offline'}: settings can be sent once it is online</>
@@ -1296,16 +1229,3 @@ const sectionCard = {
 };
 const sectionLabel = { fontSize: 12, fontWeight: 800, color: 'var(--muted)', marginBottom: 16, textTransform: 'uppercase', letterSpacing: '0.6px' };
 const cardEyebrow  = { fontSize: 11, fontWeight: 700, color: 'var(--fg-94a3b8)', textTransform: 'uppercase', letterSpacing: '0.5px' };
-const fieldLabel   = { fontSize: 13, fontWeight: 800, color: 'var(--text)' };
-const modeBadge    = { fontSize: 10, fontWeight: 700, padding: '3px 9px', borderRadius: 20, background: 'var(--bg-e8f4fd)', color: 'var(--accent)' };
-const stepBtn      = {
-  width: 34, height: 34, borderRadius: 8, border: '1px solid var(--line, var(--bd-e2e8f0))',
-  background: 'var(--panel, var(--abg-f8fafc))', color: 'var(--text)', cursor: 'pointer',
-  display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.15s',
-  flexShrink: 0,
-};
-const changedTag   = {
-  display: 'inline-block', fontSize: 10, fontWeight: 700,
-  background: 'var(--bg-fef9c3)', color: 'var(--afg-a16207)',
-  padding: '2px 7px', borderRadius: 6, marginLeft: 4,
-};

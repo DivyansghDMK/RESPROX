@@ -1,0 +1,219 @@
+/* Therapy settings: six modes, pressure card, breath settings.
+   Colours come from the app's theme tokens so dark mode follows. */
+
+.tm { display: grid; gap: 14px; }
+
+/* ── Mode chips ───────────────────────────────────────────── */
+.tm-modes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.tm-mode {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 10px 12px 11px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .2s, background .2s, box-shadow .2s, transform .15s;
+}
+.tm-mode:hover:not(:disabled) { border-color: var(--accent); }
+.tm-mode:active:not(:disabled) { transform: translateY(1px); }
+.tm-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tm-mode-glyph {
+  width: 36px; height: 16px; margin-bottom: 4px;
+  fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round;
+}
+.tm-mode-name { font-size: 13px; font-weight: 800; letter-spacing: -0.01em; }
+.tm-mode-hint { font-size: 11px; font-weight: 600; color: var(--muted); }
+.tm-mode-now {
+  position: absolute; top: 8px; right: 8px;
+  font-size: 9px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 999px;
+  background: var(--bg-dcfce7, #dcfce7); color: var(--fg-15803d, #15803d);
+}
+.tm-mode.is-on {
+  border-color: transparent;
+  background: var(--brand-gradient);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(13, 125, 230, .28);
+}
+.tm-mode.is-on .tm-mode-hint { color: rgba(255, 255, 255, .82); }
+.tm-mode.is-on .tm-mode-glyph { stroke: #fff; }
+.tm-mode.is-on .tm-mode-now { background: rgba(255, 255, 255, .22); color: #fff; }
+
+.tm-summary {
+  margin: 0;
+  font-size: 13px; font-weight: 700;
+  color: var(--muted);
+}
+
+/* ── Cards ────────────────────────────────────────────────── */
+.tm-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-strong);
+  padding: 14px 16px 16px;
+  min-width: 0;
+}
+.tm-card-head {
+  display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+  gap: 10px 16px; margin-bottom: 10px;
+}
+.tm-card-head h3 { margin: 0; font-size: 14px; font-weight: 800; color: var(--text); }
+.tm-card-head h3 span { font-weight: 600; color: var(--muted); }
+
+.tm-readouts { display: flex; gap: 18px; flex-wrap: wrap; }
+.tm-readout { display: grid; gap: 1px; text-align: right; }
+.tm-readout span { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.tm-readout b { font-size: 24px; font-weight: 900; line-height: 1.05; color: var(--fg-163257, var(--text)); font-variant-numeric: tabular-nums; }
+.tm-readout b small { font-size: 12px; font-weight: 700; color: var(--muted); }
+.tm-readout.is-ipap b, .tm-readout.is-maxIpap b, .tm-readout.is-pressure b, .tm-readout.is-maxPressure b { color: var(--accent); }
+.tm-readout.is-ps b { color: var(--muted); }
+
+/* ── Waveform ─────────────────────────────────────────────── */
+.tm-wave {
+  position: relative;
+  height: 130px;
+  margin: 2px 0 14px;
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(to right, transparent 0 59px, var(--line) 59px 60px);
+  overflow: hidden;
+}
+.tm-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tm-wave-line {
+  fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.tm-wave-area { stroke: none; }
+.tm-wave-guide { stroke: var(--muted); stroke-opacity: .35; stroke-dasharray: 4 5; vector-effect: non-scaling-stroke; }
+.tm-wave-band { fill: var(--accent); fill-opacity: .08; }
+.tm-wave-tag {
+  position: absolute; right: 8px; transform: translateY(-50%);
+  font-size: 10px; font-weight: 800; letter-spacing: .03em;
+  padding: 2px 7px; border-radius: 999px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tm-wave-line { stroke-dasharray: 2400; animation: tm-trace 1.1s ease-out both; }
+  @keyframes tm-trace { from { stroke-dashoffset: 2400; } to { stroke-dashoffset: 0; } }
+}
+
+/* ── Dials (stepper + slider) ─────────────────────────────── */
+.tm-dials { display: grid; gap: 18px; }
+.tm-dials-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tm-dials-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tm-dial { display: grid; gap: 8px; min-width: 0; }
+.tm-dial-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.tm-label { font-size: 12px; font-weight: 800; color: var(--muted); }
+
+.tm-stepper { display: flex; align-items: center; gap: 10px; }
+.tm-stepper button {
+  flex: none;
+  width: 34px; height: 34px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel);
+  color: var(--text); font-size: 18px; font-weight: 700; line-height: 1;
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.tm-stepper button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.tm-stepper button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tm-stepper button:disabled { opacity: .5; cursor: not-allowed; }
+.tm-stepper-val {
+  flex: 1; text-align: center;
+  font-size: 26px; font-weight: 900; color: var(--fg-163257, var(--text));
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tm-stepper-val small { font-size: 12px; font-weight: 700; color: var(--muted); margin-left: 4px; }
+
+.tm-slider { width: 100%; }
+.tm-scale { display: flex; justify-content: space-between; font-size: 10px; font-weight: 600; color: var(--fg-94a3b8, var(--muted)); margin-top: -4px; }
+.tm-range { font-size: 11px; font-weight: 600; color: var(--fg-94a3b8, var(--muted)); }
+.tm-hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.4; }
+.tm-was {
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: var(--bg-fef3c7, #fef3c7); color: var(--fg-b45309, #b45309);
+  white-space: nowrap;
+}
+
+/* ── Extras and breath tiles ──────────────────────────────── */
+.tm-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.tm-extras .tm-card { display: grid; gap: 8px; align-content: start; }
+
+.tm-seg { display: flex; gap: 6px; }
+.tm-seg button {
+  flex: 1; padding: 9px 4px; border-radius: 9px;
+  border: 1.5px solid var(--line); background: var(--panel);
+  font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer;
+}
+.tm-seg button.is-on { border-color: transparent; background: var(--brand-gradient); color: #fff; }
+.tm-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.tm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.tm-tile {
+  display: grid; gap: 6px; justify-items: center; text-align: center;
+  padding: 12px 10px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+}
+.tm-tile .tm-stepper { width: 100%; gap: 6px; }
+.tm-tile .tm-stepper-val { min-width: 0; }
+.tm-tile .tm-stepper-val { font-size: 22px; }
+
+/* ── Phone ────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .tm-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .tm-dials-2, .tm-dials-3 { grid-template-columns: 1fr; }
+  .tm-card-head { flex-direction: column; }
+  .tm-readouts { width: 100%; justify-content: space-between; gap: 10px; }
+  .tm-readout { text-align: left; }
+  .tm-readout b { font-size: 20px; }
+  .tm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-wave { height: 110px; }
+}
+@media (max-width: 420px) {
+  .tm-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-tiles { grid-template-columns: 1fr; }
+  .tm-card { padding: 12px 12px 14px; }
+  .tm-mode-now { position: static; margin-top: 4px; }
+}
+
+/* ── Problems ─────────────────────────────────────────────── */
+.tm-error { margin: 0; font-size: 12px; font-weight: 700; color: var(--fg-b91c1c, #b91c1c); }
+.tm-error::before { content: '⊘ '; }
+.tm-dial.is-bad .tm-stepper-val,
+.tm-tile.is-bad .tm-stepper-val,
+.tm-readout.is-bad b { color: var(--fg-b91c1c, #b91c1c); }
+.tm-tile.is-bad { border-color: var(--fg-b91c1c, #b91c1c); background: var(--bg-fee2e2, #fee2e2); }
+.tm-wave.is-bad .tm-wave-line { stroke: var(--fg-b91c1c, #b91c1c); }
+.tm-wave.is-bad stop { stop-color: var(--fg-b91c1c, #b91c1c); }
+.tm-summary.is-busy { color: var(--accent); }
+.tm-summary.is-bad { color: var(--fg-b91c1c, #b91c1c); }
+.tm-summary.is-bad::before { content: '⊘ '; }
+
+/* ── Locked during therapy ────────────────────────────────── */
+.tm-locknote {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  margin: -4px 0 0; font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.tm.is-locked .tm-mode:not(.is-on) { opacity: .55; }
+.tm.is-locked .tm-card { position: relative; }
+.tm.is-locked .tm-card > * { opacity: .28; filter: blur(.6px); }
+.tm.is-locked .tm-card::after {
+  content: var(--tm-lock);
+  white-space: pre-line; text-align: center; max-width: 80%;
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 8px 14px; border-radius: 12px;
+  background: var(--panel); border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, .08);
+  font-size: 12px; font-weight: 800; line-height: 1.5; color: var(--text);
+}
