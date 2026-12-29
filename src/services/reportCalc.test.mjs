@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReportData, fmtHM, pct, percentile, CSA_DIVISOR } from './reportCalc.js';
+import { buildReportData, fmtHM, pct, percentile } from './reportCalc.js';
 import { parseReportRows } from './reportFileParser.js';
 import { buildTherapyReportHTML } from './therapyReport.js';
 
@@ -46,11 +46,10 @@ test('usage statistics', () => {
   assert.equal(fmtHM(u.medianUsedDaysMin), '07 Hours, 50 Minutes');
 });
 
-test('event indices are events over total hours, AHI = AI + HI; CSA counts a quarter', () => {
+test('event indices are events over total hours, AHI = AI + HI', () => {
   const hours = 1919 / 60;
   const e = data.events;
-  assert.equal(CSA_DIVISOR, 4);
-  assert.equal(e.central.toFixed(3), (12 / 4 / hours).toFixed(3)); // the device's 12 CSA count as 3
+  assert.equal(e.central.toFixed(3), (12 / hours).toFixed(3));
   assert.equal(e.obstructive.toFixed(3), (40 / hours).toFixed(3));
   assert.equal(e.hi.toFixed(3), (33 / hours).toFixed(3));
   assert.equal(e.ai, e.central + e.obstructive);
@@ -102,7 +101,7 @@ test('the parser adds each day as the report counts it', () => {
   assert.equal(r.maxPressure, 14);
   assert.equal(r.leak, 20);
   assert.deepEqual(r.leaks, [20]);
-  assert.equal(r.csa + r.osa + r.hsa, 12);
+  assert.equal(r.csa + r.osa + r.hsa, 10.5); // CSA 1 + 1 counts 0.5 (÷ 4), OSA 4, HSA 6
   assert.equal(r.minuteVent, 7);
   assert.deepEqual(r.pressures, [10, 14]);
   // A session that starts and ends in the same minute is 0 min, not a whole day.
@@ -124,7 +123,7 @@ test('the report follows the app layout', () => {
   assert.match(html, /<span>A-Flex Level<\/span><span>3<\/span>/);
   assert.match(html, /<span>Mask Type<\/span><span>Pillow Mask<\/span>/);
   assert.match(html, /Pressure-cmH2O/);
-  assert.match(html, /<td class="ml">AI:<\/td><td class="mv">1\.34<\/td>/);
+  assert.match(html, /<td class="ml">AI:<\/td><td class="mv">1\.63<\/td>/);
   assert.match(html, /Set Max Pressure/);
   assert.match(html, /Usage days<\/span><span>3\/13 Days \(23%\)/);
   assert.doesNotMatch(html, /Compliance|Statistics/);

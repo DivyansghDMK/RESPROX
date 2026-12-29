@@ -49,12 +49,6 @@ export function percentile(sorted, p) {
   return sorted[i] + (pos - i) * (next - sorted[i]);
 }
 
-/**
- * The device's CSA count is divided by this before anything is worked out from
- * it (Central index, AI, AHI and each day's events). Decided 2026-12-29.
- */
-export const CSA_DIVISOR = 4;
-
 /** One day's values (section 5) from a day row. */
 export function dayValues(row) {
   const src = row.raw && typeof row.raw === 'object' ? row.raw : row;
@@ -69,8 +63,8 @@ export function dayValues(row) {
       setFixed: r.setFixed,
       setAutoMin: r.setAutoMin,
       setAutoMax: r.setAutoMax,
-      csa: r.csa / CSA_DIVISOR, osa: r.osa, hsa: r.hsa, hasSplit: true,
-      events: r.csa / CSA_DIVISOR + r.osa + r.hsa,
+      csa: r.csa, osa: r.osa, hsa: r.hsa, hasSplit: true,
+      events: r.csa + r.osa + r.hsa,
       leak: r.leak,
       leaks: r.leaks,
       tidal: r.tidal,
@@ -83,8 +77,7 @@ export function dayValues(row) {
     };
   }
   const hours = finite(row.usage_hours) ?? 0;
-  const [rawCsa, osa, hsa] = [src.csa, src.osa, src.hsa].map(finite);
-  const csa = rawCsa === null ? null : rawCsa / CSA_DIVISOR;
+  const [csa, osa, hsa] = [src.csa, src.osa, src.hsa].map(finite);
   const hasSplit = csa !== null && osa !== null && hsa !== null;
   const ahi = finite(row.ahi);
   const leak = finite(row.mask_leak);
