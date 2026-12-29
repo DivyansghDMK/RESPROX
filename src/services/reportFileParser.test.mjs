@@ -46,7 +46,7 @@ test('API rows keep decimal pressures and derive AHI from events over usage', ()
     max_pressure: 12.5, min_pressure: 12.5, csa_count: 4, osa_count: 8, hsa_count: 4 };
   const [day] = parseReportRows([row]).days;
   assert.equal(day.usage_hours, 8);
-  assert.equal(day.ahi, 2);
+  assert.equal(day.ahi, 1.6); // (CSA 4 ÷ 4 + OSA 8 + HSA 4) ÷ 8 h = 1.625
   assert.equal(day.pressure_95, 12.5);
 });
 
@@ -77,7 +77,9 @@ test('td1: a frame decodes into the same record as a text line', () => {
   assert.equal(record.setPressure, 4);          // 40 = 4.0 cmH₂O
   assert.equal(record.tidalVolume, 300);         // big-endian 0x012C
   assert.equal(record.respRate, 12);
-  assert.equal(record.events, 3);
+  assert.equal(record.csaRaw, 2);                // the device's own count
+  assert.equal(record.csa, 0.5);                 // counted as a quarter (CSA_DIVISOR)
+  assert.equal(record.events, 1.5);
   assert.equal(record.maskType, 'Full Face');
   assert.equal(record.leak, 9);
   assert.equal(record.serial, 'CVT3000001');

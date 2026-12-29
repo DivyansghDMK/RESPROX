@@ -101,7 +101,7 @@ test('the parser adds each day as the report counts it', () => {
   assert.equal(r.maxPressure, 14);
   assert.equal(r.leak, 20);
   assert.deepEqual(r.leaks, [20]);
-  assert.equal(r.csa + r.osa + r.hsa, 12);
+  assert.equal(r.csa + r.osa + r.hsa, 10.5); // CSA 1 + 1 counts 0.5 (÷ 4), OSA 4, HSA 6
   assert.equal(r.minuteVent, 7);
   assert.deepEqual(r.pressures, [10, 14]);
   // A session that starts and ends in the same minute is 0 min, not a whole day.

@@ -222,6 +222,14 @@ function rowToRecord(row, index) {
   }, index + 1, row);
 }
 
+/**
+ * The device's CSA count is divided by this when a session is read, so every
+ * figure made from it (each day's AHI, the calendar, Trends, the report's
+ * Central index, AI and AHI) counts a CSA as a quarter. Decided 2026-12-29.
+ * The record keeps the device's own count as csaRaw.
+ */
+export const CSA_DIVISOR = 4;
+
 /** Shared by file lines and API rows. Returns a record, or `{ error }`. */
 function buildRecord(f, lineNo, raw) {
   const text = raw;
@@ -236,7 +244,8 @@ function buildRecord(f, lineNo, raw) {
 
   const mode = classifyMode(modeCode, { ipap, epap, minPressure, maxPressure });
 
-  const csa = f.csa || 0;
+  const csaRaw = f.csa || 0;
+  const csa = csaRaw / CSA_DIVISOR;
   const osa = f.osa || 0;
   const hsa = f.hsa || 0;
 
@@ -322,6 +331,7 @@ function buildRecord(f, lineNo, raw) {
       titrationChangeFactor: f.titrationChangeFactor,
       rateChangeFactor: f.rateChangeFactor,
 
+      csaRaw,
       csa,
       osa,
       hsa,

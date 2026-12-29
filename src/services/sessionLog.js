@@ -9,6 +9,9 @@
 // them exactly, except bytes 33, 34, 37 and 39 (reserved, not stored, shown
 // as 00) and the checksum (worked out again over the rebuilt bytes).
 
+import { CSA_DIVISOR } from './reportFileParser.js';
+
+
 const MASKS = { 1: 'Full Face', 2: 'Nasal', 3: 'Pillow' };
 const MODES = { 1: 'CPAP', 2: 'Auto CPAP', 3: 'BiPAP-S', 4: 'BiPAP-ST', 5: 'BiPAP-T', 6: 'VAPS' };
 const NOT_STORED = new Set([33, 34, 37, 39]);
@@ -113,7 +116,7 @@ export function sessionSteps(r) {
   }
   steps.push(['Leak', r.leakValid ? `${r.leak} L/min` : `${r.leakRaw} is a status code (≥ 120), not a reading: left out`]);
   const hours = r.durationMinutes / 60;
-  steps.push(['Events', `CSA ${r.csa} + OSA ${r.osa} + HSA ${r.hsa} = ${r.events}${hours > 0 ? `; AHI ${r.events} ÷ ${hours.toFixed(2)} h = ${(r.events / hours).toFixed(1)}` : ''}`]);
+  steps.push(['Events', `CSA ${r.csaRaw ?? r.csa} ÷ ${CSA_DIVISOR} = ${r.csa} + OSA ${r.osa} + HSA ${r.hsa} = ${r.events}${hours > 0 ? `; AHI ${r.events} ÷ ${hours.toFixed(2)} h = ${(r.events / hours).toFixed(1)}` : ''}`]);
   steps.push(['Mask', r.maskType ? `code ${r.maskTypeCode} → ${r.maskType}` : `code ${r.maskTypeCode ?? '—'} → not set`]);
   steps.push(['Counted', r.suspect ? `No: ${r.suspect}` : 'Yes, in usage, AHI and the report']);
   return steps;
